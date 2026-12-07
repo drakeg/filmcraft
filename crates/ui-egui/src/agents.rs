@@ -24,17 +24,18 @@ pub struct Agents {
     requests: Option<Receiver<craft_automation::ControlRequest>>,
     /// `--control` runs a server of its own: the page names the launch options.
     launch_flags: Option<u16>,
+    standalone_consent: bool,
 }
 
 impl Agents {
     /// The link the app runs while `switch` lets agents in.
     pub fn new(link: AgentLink, switch: AgentSwitch) -> Self {
-        Agents { link: Some(link), switch: Some(switch), requests: None, launch_flags: None }
+        Agents { link: Some(link), switch: Some(switch), requests: None, launch_flags: None, standalone_consent: false }
     }
 
     /// `filmcraft --control <port>` serves the control channel for the whole run: no agent link.
     pub fn managed_by_launch(port: u16, switch: AgentSwitch) -> Self {
-        Agents { link: None, switch: Some(switch), requests: None, launch_flags: Some(port) }
+        Agents { link: None, switch: Some(switch), requests: None, launch_flags: Some(port), standalone_consent: false }
     }
 
     /// Where the link stands, for the Agents page and `ui.inspect`.
@@ -52,10 +53,17 @@ impl Agents {
         self.switch.as_ref().is_some_and(AgentSwitch::mcp_flag)
     }
 
-    /// Whether the launcher's switch lets agents use FilmCraft now.
+    pub fn standalone_available(&self) -> bool {
+        self.link.is_some() && !self.mcp_flag()
+    }
+
+    pub(crate) fn set_standalone_consent(&mut self, consent: bool) {
+        self.standalone_consent = consent;
+    }
+
+    /// Whether the launcher or the person's standalone opt-in lets agents use FilmCraft now.
     pub fn allowed(&self) -> bool {
-        // FilmCraft had no consent of its own before the switch.
-        self.switch.as_ref().is_some_and(|switch| switch.allows(false))
+        self.switch.as_ref().is_some_and(|switch| switch.allows(self.standalone_consent))
     }
 
     /// Once per frame: brings the link in line with the switch and Settings ▸ AI Integrations (start,

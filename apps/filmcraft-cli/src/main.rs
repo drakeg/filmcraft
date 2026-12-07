@@ -601,7 +601,13 @@ async fn cli_mcp(a: &Args) {
             "filmcraft-cli: `mcp --bridge` is deprecated and goes away in the next release: turn on ArtCraft Launcher › Settings › AI agents for FilmCraft and run plain `filmcraft-cli mcp`, which finds the open window by itself"
         ));
         filmcraft_automation::FilmcraftMcp::bridge(addr).unwrap_or_else(|e| usage(e))
-    } else if !headless && live::mcp_flag() {
+    } else if !headless
+        && (live::mcp_flag()
+            || a.opt("--data-dir")
+                .map(std::path::PathBuf::from)
+                .or_else(filmcraft_engine::autosave::default_data_dir)
+                .is_some_and(|dir| live::standalone_consent(&dir)))
+    {
         filmcraft_automation::FilmcraftMcp::live(live_config(a, when_closed))
     } else {
         if when_closed.is_some() {

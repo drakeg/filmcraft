@@ -271,7 +271,7 @@ pub(crate) fn bad(cmd: &str, msg: impl Into<String>) -> EngineError {
 /// save files, so no command changes them: an agent could otherwise widen its own folders. Only the
 /// Settings dialog does ([`Session::set_agent_settings`]).
 fn refuse_agent_settings(cmd: &str, key: &str) -> Result<()> {
-    if key == "integrations" || key.starts_with("integrations.") {
+    if key == "integrations" || key.starts_with("integrations.") || key == "standaloneAgentConsent" {
         return Err(bad(cmd, "the agent settings (`integrations`) are changed only in Settings ▸ AI Integrations, by the person using FilmCraft"));
     }
     Ok(())
@@ -2142,7 +2142,11 @@ fn build() -> Vec<CommandSpec> {
                     n
                 }
                 // Everything else back to its defaults; the agent settings stay the person's.
-                None => crate::autosave::Preferences { integrations: s.prefs.integrations.clone(), ..Default::default() },
+                None => crate::autosave::Preferences {
+                    integrations: s.prefs.integrations.clone(),
+                    standalone_agent_consent: s.prefs.standalone_agent_consent,
+                    ..Default::default()
+                },
             };
             s.set_prefs(next).map_err(|e| EngineError::Other(format!("saving preferences: {e}")))?;
             Ok(s.prefs.to_value())

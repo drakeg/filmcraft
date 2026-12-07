@@ -49,6 +49,10 @@ pub fn agents_allowed_now() -> bool {
 
 /// Settings ▸ AI Integrations as saved in the data folder `dir`; defaults when nothing is saved or
 /// the file can't be read, so the CLI never fails over the app's settings.
+pub fn standalone_consent(dir: &Path) -> bool {
+    !agents::mcp_flag() && filmcraft_engine::autosave::Preferences::load(&dir.join(PREFS_FILE)).standalone_agent_consent
+}
+
 pub fn read_agent_settings(dir: &Path) -> AgentSettings {
     filmcraft_engine::autosave::Preferences::load(&dir.join(PREFS_FILE)).integrations
 }
@@ -118,7 +122,7 @@ pub struct Live {
 impl Live {
     pub fn new(cfg: LiveConfig) -> Self {
         let LiveConfig { data_dir, when_closed, launch, launch_timeout, allowed, open_session, default_folder } = cfg;
-        let consent = move |dir: &Path| Consent::new(allowed(), read_agent_settings(dir));
+        let consent = move |dir: &Path| Consent::new(allowed() || standalone_consent(dir), read_agent_settings(dir));
         let connect = |w: &Window| BridgeClient::signed_in(w.addr(), w.token.clone()).map(Arc::new).map_err(|e| e.to_string());
         let headless = move |folders: &HeadlessFolders| {
             let session = open_session()?;

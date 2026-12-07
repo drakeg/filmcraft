@@ -661,7 +661,9 @@ pub fn inspect(app: &FilmcraftApp, ctx: &egui::Context) -> Value {
     let agents = {
         let mut v = serde_json::to_value(app.agents.status()).unwrap_or(Value::Null);
         v["mcpFlag"] = json!(app.agents.mcp_flag());
-        v["allowed"] = json!(app.agents.allowed());
+        v["allowed"] = json!(app.agents.allowed() && app.session.prefs.integrations.allow_agent_control);
+        v["standaloneAvailable"] = json!(app.agents.standalone_available());
+        v["standaloneConsent"] = json!(app.session.prefs.standalone_agent_consent);
         v
     };
     #[cfg(target_arch = "wasm32")]

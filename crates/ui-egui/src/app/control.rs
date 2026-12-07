@@ -20,7 +20,10 @@ impl FilmcraftApp {
         let rx = self.control_rx.take();
         let mut incoming: Vec<ControlRequest> = rx.as_ref().map(|rx| rx.try_iter().collect()).unwrap_or_default();
         #[cfg(not(target_arch = "wasm32"))]
-        incoming.extend(self.agents.sync(&self.session.prefs.integrations, ctx));
+        {
+            self.agents.set_standalone_consent(self.session.prefs.standalone_agent_consent);
+            incoming.extend(self.agents.sync(&self.session.prefs.integrations, ctx));
+        }
         if incoming.is_empty() && self.deferred.is_empty() && self.ui_requests.is_empty() {
             self.control_rx = rx;
             return;
