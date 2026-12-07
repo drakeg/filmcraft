@@ -221,8 +221,9 @@ fn main() -> eframe::Result {
     // Windows: the update helper is a copy of this program started with `--finish-update`. A
     // Nightly is updated by ArtCraft Launcher, never by the stable updater.
     #[cfg(windows)]
-    if !nightly && let Some(result) = craft_update::self_update::finish(&filmcraft_ui_egui::UPDATE_APP, &arguments) {
-        std::process::exit(i32::from(result.is_err()));
+    if arguments.iter().any(|arg| arg == "--finish-update") {
+        eprintln!("Official self-update is disabled in the custom build.");
+        std::process::exit(1);
     }
     // Windows: the graphics test start (graphics/probe.rs) is this program started with
     // `--test-graphics-start <mode>`. It creates the device the window would, then exits.
@@ -581,6 +582,7 @@ fn app_creator(
         }
         let mut app = FilmcraftApp::new(session);
         app.set_startup_update_check(session_notice.is_none());
+        app.use_custom_update_channel();
         if let Some(health) = session_notice {
             // Updated by ArtCraft Launcher, never by the stable updater.
             app.disable_updates();

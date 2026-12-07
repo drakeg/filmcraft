@@ -29,6 +29,14 @@ pub(crate) struct Runtime {
     #[cfg(not(target_arch = "wasm32"))]
     repaint: Option<egui::Context>,
     pub(crate) manual_window_open: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    custom_channel: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    custom_checked: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    custom_result: Option<Result<Option<craft_update::Release>, String>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    custom_worker: Option<std::sync::mpsc::Receiver<Result<Option<craft_update::Release>, String>>>,
 }
 
 impl Default for Runtime {
@@ -47,6 +55,14 @@ impl Default for Runtime {
             #[cfg(not(target_arch = "wasm32"))]
             repaint: None,
             manual_window_open: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            custom_channel: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            custom_checked: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            custom_result: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            custom_worker: None,
         }
     }
 }
@@ -56,6 +72,12 @@ impl FilmcraftApp {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn set_startup_update_check(&mut self, on: bool) {
         self.updates_rt.startup_check = on;
+    }
+
+    /// Custom builds check upstream release metadata but never invoke the official installer.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn use_custom_update_channel(&mut self) {
+        self.updates_rt.custom_channel = true;
     }
 
     /// Turn the updater off: a Nightly build is updated by ArtCraft Launcher, and offering stable
@@ -95,6 +117,10 @@ pub(crate) fn tick(app: &mut FilmcraftApp, ctx: &egui::Context) {
         if rt.disabled {
             return;
         }
+        if rt.custom_channel {
+            tick_custom(rt, ctx);
+            return;
+        }
         if std::mem::take(&mut rt.check_requested) {
             rt.updater.check_now();
         } else if rt.startup_check {
@@ -111,6 +137,10 @@ pub(crate) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     #[cfg(not(target_arch = "wasm32"))]
     {
         if app.updates_rt.disabled {
+            return;
+        }
+        if app.updates_rt.custom_channel {
+            show_custom(app, &ctx);
             return;
         }
         let ctx = &ctx;
@@ -184,6 +214,83 @@ pub(crate) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     }
 }
 
+/// Metadata only: no release assets are passed to the upstream installer.
+#[cfg(not(target_arch = "wasm32"))]
+fn tick_custom(rt: &mut Runtime, ctx: &egui::Context) {
+    if rt.custom_worker.is_none() && (std::mem::take(&mut rt.check_requested) || (rt.startup_check && !rt.custom_checked)) {
+        rt.custom_checked = true;
+        rt.custom_result = None;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let spawned = std::thread::Builder::new().name("custom-update-check".into()).spawn(move || {
+            let result = craft_update::Http::new(concat!("FilmCraft-custom/", env!("CARGO_PKG_VERSION")))
+                .and_then(|http| craft_update::check_for_update(&crate::UPDATE_APP, &http, env!("CARGO_PKG_VERSION")).map_err(|e| e.to_string()));
+            let _ = tx.send(result);
+        });
+        match spawned {
+            Ok(_) => rt.custom_worker = Some(rx),
+            Err(e) => rt.custom_result = Some(Err(e.to_string())),
+        }
+    }
+    if let Some(rx) = &rt.custom_worker {
+        match rx.try_recv() {
+            Ok(result) => {
+                if matches!(&result, Ok(Some(_))) {
+                    rt.manual_window_open = true;
+                }
+                rt.custom_result = Some(result);
+                rt.custom_worker = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => ctx.request_repaint_after(std::time::Duration::from_millis(200)),
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                rt.custom_worker = None;
+                rt.custom_result = Some(Err("Update check ended unexpectedly".into()));
+            }
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn show_custom(app: &mut FilmcraftApp, ctx: &egui::Context) {
+    let rt = &mut app.updates_rt;
+    if !rt.manual_window_open {
+        return;
+    }
+    let mut open = true;
+    let mut dismiss = false;
+    let mut releases = false;
+    egui::Window::new("FilmCraft custom build updates").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
+        ui.label(concat!("Installed upstream version: ", env!("CARGO_PKG_VERSION")));
+        ui.label("Official installers cannot replace this custom build from inside the app.");
+        match &rt.custom_result {
+            Some(Ok(Some(release))) => {
+                ui.label(format!("Upstream {} is available. Merge and rebuild the custom branch to update safely.", release.tag));
+            }
+            Some(Ok(None)) => {
+                ui.label("No newer upstream stable release found.");
+            }
+            Some(Err(error)) => {
+                ui.label(format!("Update check failed: {error}"));
+            }
+            None => {
+                ui.label("Checking upstream releases…");
+            }
+        }
+        ui.horizontal(|ui| {
+            if ui.add_enabled(rt.custom_worker.is_none(), egui::Button::new("Check again")).clicked() {
+                rt.check_requested = true;
+            }
+            releases = ui.button("Custom source repository").clicked();
+            dismiss = ui.button("OK").clicked();
+        });
+    });
+    if !open || dismiss {
+        rt.manual_window_open = false;
+    }
+    if releases {
+        crate::links::open(app, ctx, "https://github.com/drakeg/filmcraft");
+    }
+}
+
 /// Whether the check result dialog shows this frame. It answers Help ▸ Check for Updates until the
 /// requested check ends, and it shows whenever the status is not idle: at the first start after an
 /// update, the check at start leaves `Updated` or `InstallFailed`. A check that finds a release
@@ -218,7 +325,9 @@ fn sync_check_dialog(rt: &mut Runtime) {
 /// does the same, and later calls do nothing.
 pub(crate) fn exiting(app: &mut FilmcraftApp) {
     #[cfg(not(target_arch = "wasm32"))]
-    app.updates_rt.updater.start_pending_update();
+    if !app.updates_rt.custom_channel {
+        app.updates_rt.updater.start_pending_update();
+    }
     #[cfg(target_arch = "wasm32")]
     let _ = app;
 }
