@@ -834,6 +834,20 @@ impl Session {
         saved
     }
 
+    /// Save local consent together with AI settings, only from the person's settings dialog.
+    pub fn set_standalone_agent_settings(&mut self, agents: craft_control::agents::AgentSettings, consent: bool) -> std::io::Result<()> {
+        let before = self.prefs.clone();
+        let mut next = before.clone();
+        next.integrations = agents;
+        next.standalone_agent_consent = consent;
+        let saved = self.set_prefs(next);
+        if saved.is_err() {
+            self.prefs.integrations = before.integrations;
+            self.prefs.standalone_agent_consent = before.standalone_agent_consent;
+        }
+        saved
+    }
+
     pub fn set_prefs(&mut self, p: autosave::Preferences) -> std::io::Result<()> {
         let cache_changed = self.prefs.media_cache != p.media_cache;
         self.prefs = p;

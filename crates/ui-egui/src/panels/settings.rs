@@ -334,7 +334,7 @@ pub fn patch(app: &mut FilmcraftApp, p: &Value) -> Result<(), String> {
     // for the person's next OK (`person_only_agent_settings` covers clicks and typing). The check reads
     // the pointer each key writes, so `integrations/readRoot` is refused like `integrations.readRoot`.
     if let Some(m) = p.get("values").and_then(Value::as_object)
-        && m.keys().any(|k| ptr(k).split('/').nth(1) == Some(AGENTS))
+        && m.keys().any(|k| matches!(ptr(k).split('/').nth(1), Some(AGENTS | STANDALONE)))
     {
         return Err(tl!("Only you can change AI Integrations: control input can't set its values.").to_string());
     }
@@ -842,7 +842,29 @@ fn custom(app: &mut FilmcraftApp, ui: &mut Ui, d: &mut SettingsDraft, name: &str
 #[cfg(not(target_arch = "wasm32"))]
 fn agents_page(app: &mut FilmcraftApp, ui: &mut Ui, d: &mut SettingsDraft) {
     let t = app.tokens;
-    if !app.agents.mcp_flag() {
+    if app.agents.standalone_available() {
+        let mut enabled = d.values[STANDALONE].as_bool().unwrap_or(false);
+        let response = ui.checkbox(&mut enabled, tl!("Enable local AI assistant"));
+        app.auto.add_response("settings.standaloneAgentConsent", &response, tl!("Enable local AI assistant"));
+        if response.changed() {
+            d.values[STANDALONE] = json!(enabled);
+        }
+        note(
+            ui,
+            &t,
+            tl!(
+                "Starts an authenticated localhost server when FilmCraft opens. Only enable this for trusted local clients. Folder restrictions are not yet enforced."
+            ),
+        );
+        let status = app.agents.status();
+        if let Some(port) = status.port {
+            ui.label(format!("{}: 127.0.0.1:{port}", tl!("Connected server")));
+        } else if let Some(problem) = status.problem {
+            note(ui, &t, &problem.to_string());
+        } else {
+            note(ui, &t, tl!("Local AI server is stopped."));
+        }
+    } else if !app.agents.mcp_flag() {
         // FilmCraft had no agent consent of its own before the launcher's switch, so without the flag
         // there is nothing to set here.
         note(
@@ -860,7 +882,7 @@ fn agents_page(app: &mut FilmcraftApp, ui: &mut Ui, d: &mut SettingsDraft) {
         return;
     }
     let status = app.agents.status();
-    let out = craft_automation::ui::agents::AgentsPage::new(AGENTS, &mut draft, &status).mcp_flag(true).show(ui);
+    let out = craft_automation::ui::agents::AgentsPage::new(AGENTS, &mut draft, &status).mcp_flag(app.agents.mcp_flag()).show(ui);
     if out.changed
         && let Some(values) = draft.to::<Value>()
     {
@@ -876,6 +898,10 @@ fn agents_page(app: &mut FilmcraftApp, ui: &mut Ui, _: &mut SettingsDraft) {
 
 /// The settings section of the agent settings (Settings ▸ AI Integrations).
 const AGENTS: &str = "integrations";
+const STANDALONE: &str = "standaloneAgentConsent";
+fn protected_agent_key(key: &str) -> bool {
+    key == AGENTS || key.starts_with("integrations.") || key == STANDALONE
+}
 
 /// OK: the draft's changes saved, the agent settings first ([`apply_agent_settings`]). A save that
 /// fails after the session took the values (`Session::set_prefs` sets them, then writes the file) is
@@ -901,13 +927,14 @@ fn save(app: &mut FilmcraftApp, d: &mut SettingsDraft) -> Result<(), String> {
 /// use, so only the person changes it. Values control input changed, or an OK control input clicked,
 /// are not saved: they go back to the saved ones, and the dialog stays open and says why.
 fn person_only_agent_settings(app: &FilmcraftApp, d: &mut SettingsDraft, changes: &mut Map<String, Value>) -> Result<(), String> {
-    let touched = changes.keys().any(|key| key == AGENTS || key.starts_with("integrations."));
+    let touched = changes.keys().any(|key| protected_agent_key(key));
     if !touched || !(d.agents_by_control || app.synthetic_pass) {
         return Ok(());
     }
     d.values[AGENTS] = app.session.prefs.to_value()[AGENTS].clone();
+    d.values[STANDALONE] = json!(app.session.prefs.standalone_agent_consent);
     d.agents_by_control = false;
-    changes.retain(|key, _| key != AGENTS && !key.starts_with("integrations."));
+    changes.retain(|key, _| !protected_agent_key(key));
     Err(tl!("Only you can change AI Integrations: these values were changed by an agent or a script, so they were put back. Set them yourself and click OK.")
         .to_string())
 }
@@ -917,12 +944,12 @@ fn person_only_agent_settings(app: &FilmcraftApp, d: &mut SettingsDraft, changes
 /// `prefs.set`.
 fn apply_agent_settings(app: &mut FilmcraftApp, values: &Value, changes: &mut Map<String, Value>) -> Result<(), String> {
     let before = changes.len();
-    changes.retain(|key, _| key != AGENTS && !key.starts_with("integrations."));
+    changes.retain(|key, _| !protected_agent_key(key));
     if changes.len() == before {
         return Ok(());
     }
     let agents = serde_json::from_value(values[AGENTS].clone()).map_err(|e| e.to_string())?;
-    app.session.set_agent_settings(agents).map_err(|e| format!("saving preferences: {e}"))
+    app.session.set_standalone_agent_settings(agents, values[STANDALONE].as_bool().unwrap_or(false)).map_err(|e| format!("saving preferences: {e}"))
 }
 
 fn rows(app: &mut FilmcraftApp, ui: &mut Ui, d: &mut SettingsDraft, list: &[Row]) {
@@ -969,7 +996,7 @@ fn rows(app: &mut FilmcraftApp, ui: &mut Ui, d: &mut SettingsDraft, list: &[Row]
 /// Draw the dialog; returns whether it stays open.
 pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) -> bool {
     let Some(mut d) = app.ui.settings.take() else { return false };
-    let agents_before = d.values[AGENTS].clone();
+    let agents_before = (d.values[AGENTS].clone(), d.values[STANDALONE].clone());
     crate::widgets::revert_drag_on_escape(ctx, egui::Id::unique("settings-dialog-before-drag"), &mut d);
     let t = app.tokens;
     let mut close = false;
@@ -1039,6 +1066,9 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) -> bool {
                 let defaults = filmcraft_engine::autosave::Preferences::default().to_value();
                 let keep = get(&d.values, "general.recentProjects").clone();
                 d.values[d.page.as_str()] = defaults[d.page.as_str()].clone();
+                if d.page == AGENTS {
+                    d.values[STANDALONE] = json!(false);
+                }
                 put(&mut d.values, "general.recentProjects", keep);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1054,7 +1084,7 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) -> bool {
         ui.add_space(14.0);
     });
     // Typed, picked or reset by control input (`ui.click`, `ui.type`, `ui.key`): an agent's change.
-    if app.synthetic_pass && d.values[AGENTS] != agents_before {
+    if app.synthetic_pass && (d.values[AGENTS] != agents_before.0 || d.values[STANDALONE] != agents_before.1) {
         d.agents_by_control = true;
     }
     if apply {

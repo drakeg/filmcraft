@@ -200,6 +200,8 @@ pub struct Preferences {
     /// does while the app is closed. Only the person changes them: `prefs.set` and `prefs.reset`
     /// refuse this section ([`crate::Session::set_agent_settings`] is the dialog's way in).
     pub integrations: craft_control::agents::AgentSettings,
+    /// Explicit local consent, separate from the shared settings whose default allows control.
+    pub standalone_agent_consent: bool,
 }
 
 impl Default for Preferences {
@@ -228,6 +230,7 @@ impl Default for Preferences {
             project_panel: Default::default(),
             media_browser: Default::default(),
             integrations: Default::default(),
+            standalone_agent_consent: false,
         }
     }
 }
