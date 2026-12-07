@@ -57,6 +57,7 @@ impl FilmcraftApp {
         }
         self.playback.audio_clock = false;
         self.playback.audio_retry_at = 0.0;
+        self.playback.audio_retry_probe = None;
     }
 
     /// Start the clock (and audio) once the first frames are ready or the preroll timed out.
@@ -143,6 +144,7 @@ impl FilmcraftApp {
         self.scrub.device_stopped();
         self.playback.audio_clock = false;
         self.playback.audio_retry_at = 0.0;
+        self.playback.audio_retry_probe = None;
         if self.session.mixrec.active() {
             let t = self.session.playhead();
             if let Err(e) = self.session.execute("mixer.recordStop", json!({"time": t.0})) {
@@ -174,6 +176,7 @@ impl FilmcraftApp {
     }
 
     pub(super) fn start_audio(&mut self, now: f64) {
+        self.playback.audio_retry_probe = None;
         let Some(seq_id) = self.session.state.active_sequence else { return };
         let start_tick = self.session.playhead();
         self.release_scrub_output();
@@ -241,6 +244,44 @@ impl FilmcraftApp {
         Tick::from_seconds_f64(next)
     }
 
+    /// Keep the wall clock running while a reopened audio stream proves it is healthy.
+    fn poll_audio_retry(&mut self, now: f64) {
+        if !self.playback.audio_clock && self.playback.audio_retry_probe.is_none() && self.playback.audio_retry_at > 0.0 && now >= self.playback.audio_retry_at
+        {
+            // Open at the current displayed frame, but keep the wall clock until the new
+            // stream proves that it can consume samples. An open alone is not recovery.
+            let start = self.session.playhead();
+            self.start_audio(now);
+            if self.playback.audio_clock {
+                self.playback.audio_clock = false;
+                self.playback.audio_retry_probe = Some((start, now));
+            }
+        }
+        if let Some((start, since)) = self.playback.audio_retry_probe {
+            let reading = self.audio.as_mut().and_then(|audio| {
+                audio.recover();
+                audio.played_frames().map(|f| (f, audio.sample_rate()))
+            });
+            if let Some((f, sr)) = reading.filter(|(f, sr)| *f > 0 && *sr > 0) {
+                // Never rewind to the frame at which the stream opened. Align the audio
+                // clock with the current wall clock on handoff, and keep counting frames.
+                let wall = self.playback.anchor_tick + Tick::from_seconds_f64((now - self.playback.anchor_time) * self.playback.speed);
+                let played = Tick::from_seconds_f64(f as f64 / sr as f64 * self.playback.speed);
+                self.playback.anchor_tick = wall.max(start + played) - played;
+                self.playback.anchor_time = now;
+                self.playback.audio_seen = (f, now);
+                self.playback.audio_clock = true;
+                self.playback.audio_retry_probe = None;
+            } else if reading.is_none() || now - since >= AUDIO_STALL_S {
+                if let Some(audio) = self.audio.as_mut() {
+                    audio.stop();
+                }
+                self.playback.audio_retry_probe = None;
+                self.playback.audio_retry_at = now + AUDIO_RETRY_S;
+            }
+        }
+    }
+
     /// Advance the Program playhead only while playing; owns preroll completion, audio-clock anchoring, output retry and the fallback to wall time when audio
     /// is lost or stalls.
     pub(crate) fn advance_playback(&mut self, ctx: &egui::Context) {
@@ -278,15 +319,7 @@ impl FilmcraftApp {
         if self.playback.anchor_time < 0.0 {
             self.playback.anchor_time = now;
         }
-        if !self.playback.audio_clock && self.playback.audio_retry_at > 0.0 && now >= self.playback.audio_retry_at {
-            // The output failed mid-play: open it again where the wall clock got to (what
-            // pause/play does by hand), so a recovering device brings the sound back.
-            self.playback.audio_retry_at = now + AUDIO_RETRY_S;
-            self.playback.anchor_tick = self.session.playhead();
-            self.playback.anchor_time = now;
-            self.playback.audio_seen = (0, now);
-            self.start_audio(now);
-        }
+        self.poll_audio_retry(now);
         let rate = self.session.sequence_rate();
         if self.playback.audio_clock
             && let Some(audio) = self.audio.as_mut()
