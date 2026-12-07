@@ -273,7 +273,7 @@ impl AudioOut for Reviving {
         48_000
     }
     fn played_frames(&self) -> Option<u64> {
-        self.ticking.load(Ordering::Relaxed).then_some(0)
+        self.ticking.load(Ordering::Relaxed).then_some(480)
     }
 }
 
@@ -530,6 +530,12 @@ fn a_stalled_output_is_reopened_without_pause_play() {
     app.set_now_for_test(stalled_at + AUDIO_RETRY_S + 0.1);
     app.advance_playback(&ctx);
     assert_eq!(starts.load(Ordering::Relaxed), 2);
-    assert!(app.playback.audio_clock);
+    assert!(!app.playback.audio_clock, "a reopened but silent device must not take over the clock");
+    let before = app.session.playhead();
+    app.set_now_for_test(stalled_at + AUDIO_RETRY_S + AUDIO_STALL_S + 0.2);
+    app.advance_playback(&ctx);
+    assert!(!app.playback.audio_clock);
+    assert!(app.session.playhead() > before, "wall clock keeps moving during a failed retry");
+    assert!(app.playback.audio_retry_at > 0.0);
     app.stop();
 }
