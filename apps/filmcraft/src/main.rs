@@ -655,6 +655,13 @@ fn app_creator(
         {
             app.hooks.run_dialog = Some(Box::new(run_dialog_off_thread));
         }
+        // macOS: a blocking NSOpenPanel starts a nested AppKit event loop. Resizing
+        // the panel can re-enter winit's event handler and abort the process. Start a
+        // native sheet on the UI thread and wait for its completion off-thread instead.
+        #[cfg(target_os = "macos")]
+        {
+            app.hooks.run_dialog = Some(Box::new(run_macos_dialog));
+        }
         app.hooks.open_path = Some(Box::new(open_path));
         // Help menu, About and Discord links (#642): eframe is built without its `links`
         // feature, so `ctx.open_url` does nothing on the desktop. Detached, so a launcher
@@ -924,10 +931,87 @@ fn run_dialog_off_thread(dialog: filmcraft_ui_egui::native_dialogs::FileDialog) 
     rx
 }
 
-/// A dialog as the Linux dialog thread shows it: filter names translated (here, on the UI thread:
+/// Start the native sheet on the main thread, then wait for the answer without
+/// running a nested modal event loop or blocking the application's frame loop.
+#[cfg(target_os = "macos")]
+fn run_macos_dialog(dialog: filmcraft_ui_egui::native_dialogs::FileDialog) -> std::sync::mpsc::Receiver<Vec<String>> {
+    use filmcraft_ui_egui::native_dialogs::FileDialog;
+    use rfd::AsyncFileDialog;
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    // rfd falls back to runModal if there is no running AppKit application or
+    // window. Refuse that path rather than reintroduce the nested event loop.
+    let Some(mtm) = objc2::MainThreadMarker::new() else {
+        log::warn!("file dialog requested outside the main thread");
+        return rx;
+    };
+    let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+    if app.windows().is_empty() {
+        log::warn!("file dialog requested without a window");
+        return rx;
+    }
+    let t = |s: &str| filmcraft_ui_egui::i18n::t(s).to_string();
+    let media = t("Media");
+    let project = t("FilmCraft Project");
+    let all_files = t("All files");
+    let project_exts = project_patterns();
+    let all_exts = file_filters::all_files();
+    let path = |file: rfd::FileHandle| file.path().to_string_lossy().into_owned();
+    let one = move |file: Option<rfd::FileHandle>| file.into_iter().map(path).collect::<Vec<_>>();
+    // The async rfd methods start the sheet immediately, before returning a future.
+    // Only the future is sent to the worker; AppKit setup stays on the UI thread.
+    match prepare_dialog(dialog) {
+        FileDialog::OpenFiles { exts } => {
+            let d = AsyncFileDialog::new().add_filter(&media, &exts);
+            let d = if exts.iter().any(|e| project_exts.contains(e)) { d.add_filter(&all_files, &all_exts) } else { d };
+            let future = d.pick_files();
+            wait_for_macos_dialog(tx, future, move |files| files.unwrap_or_default().into_iter().map(path).collect());
+        }
+        FileDialog::OpenFile { filter, exts } => wait_for_macos_dialog(tx, AsyncFileDialog::new().add_filter(&filter, &exts).pick_file(), one),
+        FileDialog::Relink { exts, .. } => wait_for_macos_dialog(tx, AsyncFileDialog::new().add_filter(&media, &exts).pick_file(), one),
+        FileDialog::OpenProject => {
+            wait_for_macos_dialog(tx, AsyncFileDialog::new().add_filter(&project, &project_exts).add_filter(&all_files, &all_exts).pick_file(), one)
+        }
+        FileDialog::SaveProject { name } => {
+            wait_for_macos_dialog(tx, AsyncFileDialog::new().add_filter(&project, &project_exts).set_file_name(name).save_file(), one)
+        }
+        FileDialog::SaveAs { filter, exts, name, .. } => {
+            let p = std::path::Path::new(&name);
+            let mut d =
+                AsyncFileDialog::new().add_filter(&filter, &exts).set_file_name(p.file_name().map_or(name.as_str().into(), std::ffi::OsStr::to_string_lossy));
+            if let Some(dir) = p.parent().filter(|d| d.is_dir()) {
+                d = d.set_directory(dir);
+            }
+            wait_for_macos_dialog(tx, d.save_file(), one);
+        }
+        FileDialog::Folder { at } => {
+            let mut d = AsyncFileDialog::new();
+            if let Some(dir) = at.filter(|d| !d.is_empty()) {
+                d = d.set_directory(dir);
+            }
+            wait_for_macos_dialog(tx, d.pick_folder(), one);
+        }
+    }
+    rx
+}
+
+#[cfg(target_os = "macos")]
+fn wait_for_macos_dialog<T: 'static>(
+    tx: std::sync::mpsc::Sender<Vec<String>>,
+    future: impl std::future::Future<Output = T> + Send + 'static,
+    paths: impl FnOnce(T) -> Vec<String> + Send + 'static,
+) {
+    if let Err(e) = std::thread::Builder::new().name("file-dialog".into()).spawn(move || {
+        let _ = tx.send(paths(pollster::block_on(future)));
+    }) {
+        log::warn!("could not start the file dialog thread: {e}");
+    }
+}
+
+/// A dialog as the native asynchronous dialog shows it: filter names translated (here, on the UI thread:
 /// the interface language is per thread) and every extension list turned into the
 /// case-insensitive patterns the synchronous pickers use, so `CLIP.MP4` stays visible (#262).
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn prepare_dialog(dialog: filmcraft_ui_egui::native_dialogs::FileDialog) -> filmcraft_ui_egui::native_dialogs::FileDialog {
     use filmcraft_ui_egui::native_dialogs::FileDialog;
     let t = |s: &str| filmcraft_ui_egui::i18n::t(s).to_string();
@@ -942,7 +1026,7 @@ fn prepare_dialog(dialog: filmcraft_ui_egui::native_dialogs::FileDialog) -> film
 }
 
 /// The project dialogs' filter patterns (`EDIT.FCPROJ` included).
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn project_patterns() -> Vec<String> {
     file_filters::extensions(&["fcproj"])
 }
