@@ -509,3 +509,27 @@ fn playback_gives_the_scrub_device_back_before_it_opens_its_stream() {
     assert!(!app.scrub.is_open(), "the scrub stream counts as closed");
     app.stop();
 }
+
+/// A silent device stall must schedule the same retry as a lost device clock.
+#[test]
+fn a_stalled_output_is_reopened_without_pause_play() {
+    let mut session = Session::default();
+    session.execute("file.openDemoProject", json!({})).unwrap();
+    let ctx = egui::Context::default();
+    let mut app = FilmcraftApp::new(session);
+    let starts = Arc::new(AtomicUsize::new(0));
+    app.audio = Some(Box::new(Device { ready: true, starts: starts.clone(), reading: Some(0) }));
+    app.play(1.0);
+    app.end_preroll(0.0);
+    assert!(app.playback.audio_clock);
+    let stalled_at = AUDIO_STALL_S + 0.1;
+    app.set_now_for_test(stalled_at);
+    app.advance_playback(&ctx);
+    assert!(!app.playback.audio_clock);
+    assert_eq!(app.playback.audio_retry_at, stalled_at + AUDIO_RETRY_S);
+    app.set_now_for_test(stalled_at + AUDIO_RETRY_S + 0.1);
+    app.advance_playback(&ctx);
+    assert_eq!(starts.load(Ordering::Relaxed), 2);
+    assert!(app.playback.audio_clock);
+    app.stop();
+}
