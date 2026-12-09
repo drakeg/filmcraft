@@ -248,7 +248,8 @@ impl FilmcraftApp {
 
 /// Export entries that run from the menus through the save panel: command, filter label,
 /// extension.
-pub(crate) const EXPORT_SAVE_DIALOGS: [(&str, &str, &str); 10] = [
+pub(crate) const EXPORT_SAVE_DIALOGS: [(&str, &str, &str); 11] = [
+    ("file.exportThumbnail", "Publishing thumbnail (JPEG)", "jpg"),
     ("transcript.exportText", "Transcript (TXT)", "txt"),
     ("transcript.exportJson", "Transcript (JSON)", "json"),
     ("markers.exportChapters", "Chapter list (TXT)", "txt"),

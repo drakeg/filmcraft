@@ -152,3 +152,23 @@ fn an_earlier_deferred_read_does_not_fail_the_export() {
     assert!(!filmcraft_media::pending::is_set());
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn publishing_thumbnail_is_jpeg_and_does_not_edit_project() {
+    let (mut s, _) = session();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("thumbnail.jpg");
+    let before = s.project.to_json();
+    let revision = s.revision;
+    let r = s.execute("file.exportThumbnail", json!({"path":path})).unwrap();
+    assert_eq!(r["width"], 1280);
+    assert_eq!(r["height"], 720);
+    let bytes = std::fs::read(&path).unwrap();
+    assert_eq!(image::guess_format(&bytes).unwrap(), image::ImageFormat::Jpeg);
+    let decoded = image::load_from_memory(&bytes).unwrap();
+    assert_eq!((decoded.width(), decoded.height()), (1280, 720));
+    assert_eq!(s.project.to_json(), before);
+    assert_eq!(s.revision, revision);
+    assert!(s.execute("file.exportThumbnail", json!({"path":path,"time":99*TICKS_PER_SECOND})).is_err());
+    assert_eq!(std::fs::read(path).unwrap(), bytes);
+}
