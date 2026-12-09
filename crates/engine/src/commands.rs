@@ -3269,6 +3269,15 @@ fn build() -> Vec<CommandSpec> {
             has_seq,
             crate::marker_export::export
         ),
+        cmd!(
+            "markers.exportChapters",
+            "Export YouTube Chapters…",
+            ["Markers"],
+            None,
+            r#"{"path":str} (chapter markers in the active sequence)"#,
+            has_seq,
+            crate::marker_export::export_chapters
+        ),
         cmd!("markers.clearAll", "Clear Markers", ["Markers"], Some("Cmd+Alt+Shift+M"), r#"{"target":"program|source"}"#, always, |s, p| {
             if let Some(v) = crate::source_monitor::route(s, "markers.clearAll", p)? {
                 return Ok(v);

@@ -97,6 +97,52 @@ pub(crate) fn export(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({"path": path, "markers": seq.markers.len(), "bytes": csv.len()}))
 }
 
+/// Export chapter markers as elapsed video time, independent of sequence timecode.
+pub(crate) fn export_chapters(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "markers.exportChapters";
+    let path = p.get("path").and_then(Value::as_str).filter(|v| !v.trim().is_empty() && !v.contains('\0')).ok_or_else(|| bad(CMD, "need a non-empty path"))?;
+    let seq = s.active_sequence().ok_or(EngineError::NoSequence)?;
+    if seq.markers.len() > MAX_MARKERS {
+        return Err(bad(CMD, "too many markers"));
+    }
+    let mut chapters: Vec<_> = seq.markers.iter().filter(|m| m.kind == filmcraft_project::MarkerKind::Chapter).collect();
+    chapters.sort_by_key(|m| (m.start, m.id));
+    let mut output = String::new();
+    let mut previous = None;
+    let duration = seq.duration().0 / filmcraft_time::TICKS_PER_SECOND;
+    for marker in &chapters {
+        let seconds = marker.start.0 / filmcraft_time::TICKS_PER_SECOND;
+        if marker.start.0 < 0 || seconds >= duration {
+            return Err(bad(CMD, "chapter marker lies outside the video"));
+        }
+        if previous.is_none() && seconds != 0 || previous.is_some_and(|last| seconds - last < 10) {
+            return Err(bad(CMD, "chapters must start at 0:00 and be at least 10 seconds apart"));
+        }
+        if marker.name.len() > MAX_BYTES.saturating_sub(output.len()) {
+            return Err(bad(CMD, "chapter report exceeds the 16 MiB limit"));
+        }
+        let title = marker.name.split_whitespace().collect::<Vec<_>>().join(" ");
+        if title.is_empty() {
+            return Err(bad(CMD, "each chapter needs a title"));
+        }
+        let timestamp = if seconds >= 3600 {
+            format!("{}:{:02}:{:02}", seconds / 3600, seconds / 60 % 60, seconds % 60)
+        } else {
+            format!("{}:{:02}", seconds / 60, seconds % 60)
+        };
+        output.push_str(&format!("{timestamp} {title}\n"));
+        if output.len() > MAX_BYTES {
+            return Err(bad(CMD, "chapter report exceeds the 16 MiB limit"));
+        }
+        previous = Some(seconds);
+    }
+    if chapters.len() < 3 || previous.is_some_and(|last| duration - last < 10) {
+        return Err(bad(CMD, "need at least three chapters, each at least 10 seconds long"));
+    }
+    s.services.write_file(path, output.as_bytes()).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
+    Ok(json!({"path": path, "chapters": chapters.len(), "bytes": output.len()}))
+}
+
 fn marker_color_name(s: &Session, marker: &filmcraft_project::Marker) -> String {
     marker.custom_color.map_or_else(|| label_name(s, marker.color).to_string(), filmcraft_project::HexColor::hex)
 }
@@ -154,6 +200,39 @@ mod tests {
     }
     fn written(files: &Files) -> String {
         String::from_utf8(files.writes.lock().unwrap().last().unwrap().1.clone()).unwrap()
+    }
+
+    #[test]
+    fn youtube_chapters_are_sorted_and_validated_without_editing() {
+        let files = Arc::new(Files::default());
+        let mut s = session(files.clone());
+        s.execute("captions.newTrack", json!({})).unwrap();
+        s.execute("captions.add", json!({"text":"End", "seconds":40.0, "durationSeconds":5.0})).unwrap();
+        let sec = Tick::from_seconds_f64;
+        let mut note = marker(104, sec(5.0), Tick::ZERO, "Not a chapter");
+        note.kind = MarkerKind::Comment;
+        set_markers(
+            &mut s,
+            vec![
+                marker(103, sec(25.0), Tick::ZERO, "Final\n thoughts"),
+                note,
+                marker(101, Tick::ZERO, Tick::ZERO, "Intro"),
+                marker(102, sec(10.0), Tick::ZERO, "日本語"),
+            ],
+        );
+        let before = s.project.clone();
+        let undo = s.history.undo.len();
+        let cmd = "markers.exportChapters";
+        assert_eq!(s.execute(cmd, json!({"path":"chapters.txt"})).unwrap()["chapters"], 3);
+        assert_eq!(written(&files), "0:00 Intro\n0:10 日本語\n0:25 Final thoughts\n");
+        assert_eq!(*s.project, *before);
+        assert_eq!(s.history.undo.len(), undo);
+        set_markers(
+            &mut s,
+            vec![marker(101, Tick::ZERO, Tick::ZERO, "Intro"), marker(102, sec(9.0), Tick::ZERO, "Too early"), marker(103, sec(25.0), Tick::ZERO, "End")],
+        );
+        assert!(s.execute(cmd, json!({"path":"invalid.txt"})).is_err());
+        assert_eq!(files.writes.lock().unwrap().len(), 1);
     }
 
     #[test]
