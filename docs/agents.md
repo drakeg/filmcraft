@@ -491,3 +491,7 @@ text, graphics, effect, transition, and settings color controls retain their est
 The label editor stores opaque sRGB bytes; it does not reinterpret floating-point effect colors,
 HDR values, or alpha. The fallback shares egui's picker implementation with those controls,
 without replacing their command or color-format semantics.
+
+### Publishing chapters
+
+Use `filmcraft-cli --project p.fcproj exec markers.exportChapters path=Chapters.txt` or Markers ▸ Export YouTube Chapters. Only Chapter markers are exported, sorted by elapsed video time, not sequence timecode. At least three named chapters are required, starting at 0:00, with at least ten seconds per chapter including the final chapter. Invalid lists do not write a file. Export does not edit the project.
