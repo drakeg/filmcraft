@@ -48,6 +48,7 @@ pub mod project_manager;
 pub mod project_panel;
 pub mod project_tools;
 pub mod proxies;
+mod publishing;
 pub mod raw_settings;
 pub mod relink;
 pub mod remix;

@@ -260,9 +260,23 @@ pub fn metadata_fields(p: &Project, id: ItemId) -> Vec<Field> {
         }
         add("File", "Status", if m.offline { "Offline".into() } else { "Online".into() }, false);
     }
+    if it.as_sequence().is_some() {
+        for key in crate::publishing::FIELDS {
+            out.push(Field {
+                section: "Publishing",
+                name: key.into(),
+                id: filmcraft_project::find::metadata_id(key),
+                value: it.metadata.get(key).cloned().unwrap_or_default(),
+                editable: true,
+            });
+        }
+    }
     // Stored fields have their own identity even when named Name, Label or File Path.
     for (k, v) in &it.metadata {
-        if !LOG_FIELDS.contains(&k.as_str()) && !crate::project_panel::is_internal_key(k) {
+        if !LOG_FIELDS.contains(&k.as_str())
+            && !crate::project_panel::is_internal_key(k)
+            && !(it.as_sequence().is_some() && crate::publishing::FIELDS.contains(&k.as_str()))
+        {
             out.push(Field { section: "Metadata", name: k.clone(), id: filmcraft_project::find::metadata_id(k), value: v.clone(), editable: true });
         }
     }
