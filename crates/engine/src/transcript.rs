@@ -289,6 +289,51 @@ fn inspect(s: &mut Session, p: &Value) -> Result<Value> {
     }))
 }
 
+/// Export the existing, edit-mapped transcript, not a fresh transcription of the source media.
+fn export_transcript(s: &mut Session, p: &Value, structured: bool) -> Result<Value> {
+    let cmd = if structured { "transcript.exportJson" } else { "transcript.exportText" };
+    let path = str_p(p, "path").filter(|v| !v.trim().is_empty() && !v.contains('\0')).ok_or_else(|| bad(cmd, "need a non-empty path"))?;
+    let words = sequence_words(s);
+    if words.is_empty() {
+        return Err(bad(cmd, "the sequence has no transcript (Transcribe first)"));
+    }
+    // Bound the report before allocating its serialized representation.
+    let mut budget = 0usize;
+    for w in &words {
+        budget = budget
+            .saturating_add(w.text.len().saturating_mul(12))
+            .saturating_add(w.speaker.as_ref().map_or(0, |v| v.len().saturating_mul(12)))
+            .saturating_add(512);
+        if budget > 32 * 1024 * 1024 {
+            return Err(bad(cmd, "transcript report exceeds size limit"));
+        }
+    }
+    let output = if structured {
+        serde_json::to_string_pretty(&json!({"schemaVersion":1, "ticksPerSecond":TICKS_PER_SECOND, "timeBasis":"sequenceElapsed", "words":words.iter().enumerate().map(|(i,w)| word_json(i,w)).collect::<Vec<_>>() })).map_err(|e| bad(cmd,e.to_string()))?
+    } else {
+        transcript_text(&words)
+    };
+    s.services.write_file(path, output.as_bytes()).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
+    Ok(json!({"path":path,"words":words.len(),"bytes":output.len()}))
+}
+
+fn transcript_text(words: &[SeqWord]) -> String {
+    use std::fmt::Write as _;
+    let mut output = String::new();
+    for r in tx::paragraphs(words, Tick::from_seconds_f64(1.5)) {
+        let first = &words[r.start];
+        let seconds = first.start.0.max(0) / TICKS_PER_SECOND;
+        let speaker = first.speaker.as_deref().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
+        let text = words[r].iter().flat_map(|w| w.text.split_whitespace()).collect::<Vec<_>>().join(" ");
+        let _ = write!(output, "[{:02}:{:02}:{:02}] ", seconds / 3600, seconds / 60 % 60, seconds % 60);
+        if !speaker.is_empty() {
+            let _ = write!(output, "{speaker}: ");
+        }
+        let _ = writeln!(output, "{text}\n");
+    }
+    output
+}
+
 fn search(s: &mut Session, p: &Value) -> Result<Value> {
     let q = str_p(p, "query").ok_or_else(|| bad("transcript.search", "`query` is required"))?;
     let words = sequence_words(s);
@@ -485,6 +530,24 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         spec("transcript.delete", "Delete Transcript", &["Sequence", "Transcript"], r#"{"items":[id]?}"#, has_transcripts, delete, true),
         spec("transcript.inspect", "Inspect Transcript", &[], r#"{"paragraphGapSeconds":f?}"#, always, inspect, false),
+        spec(
+            "transcript.exportText",
+            "Export Transcript (Text)…",
+            &["Sequence", "Transcript"],
+            r#"{"path":str}"#,
+            has_transcript,
+            |s, p| export_transcript(s, p, false),
+            false,
+        ),
+        spec(
+            "transcript.exportJson",
+            "Export Transcript (JSON)…",
+            &["Sequence", "Transcript"],
+            r#"{"path":str}"#,
+            has_transcript,
+            |s, p| export_transcript(s, p, true),
+            false,
+        ),
         spec("transcript.search", "Search Transcript", &[], r#"{"query":str}"#, always, search, false),
         spec("transcript.models", "List Speech Models", &[], "{}", always, models, false),
         spec("transcript.downloadModel", "Download Speech Model", &[], r#"{"model":"whisper-base"?}"#, can_download, download_model, true),

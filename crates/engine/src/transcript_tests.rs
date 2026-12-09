@@ -179,3 +179,26 @@ fn generate_without_a_transcriber() {
     let r = s.execute("transcript.generate", json!({})).unwrap();
     assert!(r["items"].as_array().unwrap().len() >= 2, "{r}");
 }
+
+#[test]
+fn publishing_exports_follow_edited_timeline_without_mutating_project() {
+    let (mut s, item, _) = session();
+    s.execute("transcript.generate", json!({"items":[item.0]})).unwrap();
+    let before = s.project.clone();
+    let undo = s.history.undo.len();
+    let dir = tempfile::tempdir().unwrap();
+    let text = dir.path().join("English.txt");
+    let structured = dir.path().join("English.json");
+    s.execute("transcript.exportText", json!({"path":text})).unwrap();
+    s.execute("transcript.exportJson", json!({"path":structured})).unwrap();
+    let readable = std::fs::read_to_string(text).unwrap();
+    assert!(readable.contains("Hello um world."));
+    assert!(readable.contains("Second speaker here."));
+    let exported: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(structured).unwrap()).unwrap();
+    let inspected = s.execute("transcript.inspect", json!({})).unwrap();
+    assert_eq!(exported["words"], inspected["words"]);
+    assert_eq!(exported["timeBasis"], "sequenceElapsed");
+    assert_eq!(*s.project, *before);
+    assert_eq!(s.history.undo.len(), undo);
+    assert!(s.execute("transcript.exportText", json!({"path":" "})).is_err());
+}

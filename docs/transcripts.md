@@ -101,3 +101,7 @@ Apple-silicon laptop CPU).
   continuous speech (no pause of 0.2 s between the two words) stays where it is, so the word
   before it can hold the beginning of the next one: the audio level gives no boundary to move it
   to. Words that the alignment places a whole sentence away are not moved back either.
+
+### Publishing exports
+
+Sequence ▸ Transcript ▸ Export Transcript (Text) or (JSON) saves existing sequence-mapped words, with elapsed timeline timestamps, rather than unedited source timing. The text format groups paragraphs by speaker and pauses. JSON includes schema version, tick rate and word-level start/end ticks, speaker and clip/item IDs. Transcribe relevant media first; these commands do not generate missing transcripts or guarantee complete speech coverage. They do not edit the project. CLI: `transcript.exportText` or `transcript.exportJson`, with `path`.
