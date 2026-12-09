@@ -499,3 +499,7 @@ Use `filmcraft-cli --project p.fcproj exec markers.exportChapters path=Chapters.
 ### Publishing thumbnail
 
 File ▸ Export ▸ Publishing Thumbnail saves the active sequence frame as a 1280×720 JPEG, with black padding for non-16:9 footage. Captions are excluded by default; automation can opt in with `captions:true`. The command uses the full-resolution media provider and refuses loading/offline frames. CLI: `file.exportThumbnail` with `path`, optional elapsed `time` in ticks and optional `sequence` ID. This is a frame-based starting image, not an automatic thumbnail design.
+
+### Publishing metadata
+
+Select a sequence in the Project panel and use the Metadata panel's Publishing fields (title, description, comma-separated tags and visibility). These values are saved with the sequence using existing undoable metadata editing. File ▸ Export ▸ Publishing Metadata writes a JSON sidecar for the active sequence. Visibility defaults to private. The export does not upload anything. Automation can use `metadata.set` with the sequence item ID and the named fields, then `file.exportPublishingMetadata` with `path`.

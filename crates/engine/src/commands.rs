@@ -1997,6 +1997,7 @@ fn build() -> Vec<CommandSpec> {
             has_seq,
             crate::keyboard::export_thumbnail
         ),
+        cmd!("file.exportPublishingMetadata", "Publishing Metadata…", ["File", "Export"], None, r#"{"path":str}"#, has_seq, crate::publishing::export),
         cmd!("file.exportEdl", "EDL…", ["File", "Export"], None, r#"{"path":str}"#, has_seq, |s, p| {
             let mut q = p.clone();
             q["format"] = json!("edl");
