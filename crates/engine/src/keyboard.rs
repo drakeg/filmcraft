@@ -684,6 +684,39 @@ fn export_frame(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(out)
 }
 
+/// Export a 16:9 publishing still from the Program monitor without stretching the picture.
+pub(crate) fn export_thumbnail(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "file.exportThumbnail";
+    let path = p.get("path").and_then(Value::as_str).filter(|v| !v.trim().is_empty() && !v.contains('\0')).ok_or_else(|| bad(CMD, "need a non-empty path"))?;
+    let mut params = p.clone();
+    params["target"] = json!("program");
+    let target = frame_export_target(s, &params)?;
+    let seq = s.project.sequence(target.item).ok_or(EngineError::NoSequence)?;
+    if target.time >= seq.duration() {
+        return Err(bad(CMD, "choose a frame inside the sequence"));
+    }
+    let captions = match p.get("captions") {
+        None => false,
+        Some(v) => v.as_bool().ok_or_else(|| bad(CMD, "captions must be true or false"))?,
+    };
+    let scale = (1280.0 / target.width as f32).min(720.0 / target.height as f32);
+    let provider = s.media.full_res_provider(s.project.clone(), s.services.clone());
+    let _ = filmcraft_media::pending::take();
+    let img = filmcraft_render::render_sequence(
+        &s.project,
+        target.item,
+        target.time,
+        filmcraft_render::RenderOptions { scale, captions, ..Default::default() },
+        &provider,
+    );
+    if filmcraft_media::pending::take() || !provider.offline_used().is_empty() {
+        return Err(bad(CMD, "thumbnail frame contains loading or offline media"));
+    }
+    let bytes = filmcraft_export::still::publishing_thumbnail(&img).map_err(|e| EngineError::Other(e.to_string()))?;
+    s.services.write_file(path, &bytes).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
+    Ok(json!({"path":path,"width":1280,"height":720,"time":target.time.0,"bytes":bytes.len()}))
+}
+
 /// The item Set / Clear Poster Frame acts on, and the frame: `item` + time, else the Source
 /// monitor clip at its playhead, else the first Project panel selection (its current poster).
 fn poster_target(s: &Session, p: &Value) -> Option<(filmcraft_project::ItemId, Tick)> {

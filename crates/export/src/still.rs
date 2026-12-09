@@ -101,6 +101,32 @@ pub fn encode(image: &Image, format: StillFormat, depth: u8) -> Result<Vec<u8>> 
     }
 }
 
+/// Fit the rendered frame inside a 1280×720 JPEG on black, preserving aspect ratio.
+pub fn publishing_thumbnail(frame: &Image) -> Result<Vec<u8>> {
+    let bad = || ExportError::Encode("invalid thumbnail frame".into());
+    let w = u32::try_from(frame.w).map_err(|_| bad())?;
+    let h = u32::try_from(frame.h).map_err(|_| bad())?;
+    filmcraft_project::validate_frame_size(w, h).map_err(|_| bad())?;
+    if frame.w.checked_mul(frame.h).and_then(|n| n.checked_mul(4)) != Some(frame.px.len()) {
+        return Err(bad());
+    }
+    let rgba = frame.over_black_with_alpha_rgba8();
+    let source = image::RgbaImage::from_raw(w, h, rgba).ok_or_else(bad)?;
+    let fitted = image::DynamicImage::ImageRgba8(source).resize(1280, 720, image::imageops::FilterType::Lanczos3).to_rgb8();
+    let mut canvas = image::RgbImage::new(1280, 720);
+    image::imageops::replace(&mut canvas, &fitted, i64::from((1280 - fitted.width()) / 2), i64::from((720 - fitted.height()) / 2));
+    let mut bytes = Vec::new();
+    image::ImageEncoder::write_image(
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 90),
+        canvas.as_raw(),
+        1280,
+        720,
+        image::ExtendedColorType::Rgb8,
+    )
+    .map_err(|e| ExportError::Encode(e.to_string()))?;
+    Ok(bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

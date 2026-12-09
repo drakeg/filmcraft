@@ -495,3 +495,7 @@ without replacing their command or color-format semantics.
 ### Publishing chapters
 
 Use `filmcraft-cli --project p.fcproj exec markers.exportChapters path=Chapters.txt` or Markers ▸ Export YouTube Chapters. Only Chapter markers are exported, sorted by elapsed video time, not sequence timecode. At least three named chapters are required, starting at 0:00, with at least ten seconds per chapter including the final chapter. Invalid lists do not write a file. Export does not edit the project.
+
+### Publishing thumbnail
+
+File ▸ Export ▸ Publishing Thumbnail saves the active sequence frame as a 1280×720 JPEG, with black padding for non-16:9 footage. Captions are excluded by default; automation can opt in with `captions:true`. The command uses the full-resolution media provider and refuses loading/offline frames. CLI: `file.exportThumbnail` with `path`, optional elapsed `time` in ticks and optional `sequence` ID. This is a frame-based starting image, not an automatic thumbnail design.
