@@ -503,3 +503,7 @@ File ▸ Export ▸ Publishing Thumbnail saves the active sequence frame as a 12
 ### Publishing metadata
 
 Select a sequence in the Project panel and use the Metadata panel's Publishing fields (title, description, comma-separated tags and visibility). These values are saved with the sequence using existing undoable metadata editing. File ▸ Export ▸ Publishing Metadata writes a JSON sidecar for the active sequence. Visibility defaults to private. The export does not upload anything. Automation can use `metadata.set` with the sequence item ID and the named fields, then `file.exportPublishingMetadata` with `path`.
+
+### Review editing suggestions
+
+Use `transcript.reviewEdits` with optional `minSeconds` (default 2) and `keepSeconds` (default 0.25 on each side) to review transcript gaps and filler words in sequence-elapsed ticks. The report is read-only, capped at 1000 suggestions, and reports truncation. Gaps in a transcript are not proof of acoustic silence; review dialogue, music and ambient sound before applying any edits. No cuts are applied. Transcribe the sequence first.

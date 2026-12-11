@@ -202,3 +202,23 @@ fn publishing_exports_follow_edited_timeline_without_mutating_project() {
     assert_eq!(s.history.undo.len(), undo);
     assert!(s.execute("transcript.exportText", json!({"path":" "})).is_err());
 }
+
+#[test]
+fn review_edits_is_nondestructive_and_validates_parameters() {
+    let (mut s, item, _) = session();
+    assert!(s.execute("transcript.reviewEdits", json!({})).is_err());
+    s.execute("transcript.generate", json!({"items":[item.0]})).unwrap();
+    let before = s.project.clone();
+    let undo = s.history.undo.len();
+    let playhead = s.playhead();
+    let result = s.execute("transcript.reviewEdits", json!({"minSeconds":1.0})).unwrap();
+    let suggestions = result["suggestions"].as_array().unwrap();
+    assert!(suggestions.iter().any(|v| v["kind"] == "transcriptGap"));
+    assert!(suggestions.iter().any(|v| v["kind"] == "filler" && v["text"] == "um"));
+    assert!(suggestions.iter().all(|v| v["end"].as_i64().unwrap() > v["start"].as_i64().unwrap()));
+    assert!(s.execute("transcript.reviewEdits", json!({"minSeconds":-1})).is_err());
+    assert!(s.execute("transcript.reviewEdits", json!({"keepSeconds":"bad"})).is_err());
+    assert_eq!(*s.project, *before);
+    assert_eq!(s.history.undo.len(), undo);
+    assert_eq!(s.playhead(), playhead);
+}

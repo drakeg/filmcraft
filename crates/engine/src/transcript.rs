@@ -431,6 +431,41 @@ fn remove_ranges(s: &mut Session, label: &str, ranges: Vec<TimeRange>) -> Result
     Ok(json!({"removed": n, "ticks": total.0, "seconds": total.0 as f64 / TICKS_PER_SECOND as f64}))
 }
 
+/// Review transcript gaps and filler words without modifying the project or its history.
+fn review_edits(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "transcript.reviewEdits";
+    let seconds = |key: &str, default: f64, min: f64| -> Result<f64> {
+        let v = match p.get(key) {
+            Some(v) => v.as_f64().ok_or_else(|| bad(CMD, format!("{key} must be a number")))?,
+            None => default,
+        };
+        if !v.is_finite() || !(min..=60.0).contains(&v) {
+            return Err(bad(CMD, format!("{key} must be between {min} and 60 seconds")));
+        }
+        Ok(v)
+    };
+    let min = Tick::from_seconds_f64(seconds("minSeconds", 2.0, 0.1)?);
+    let keep = Tick::from_seconds_f64(seconds("keepSeconds", 0.25, 0.0)?);
+    let words = sequence_words(s);
+    let mut suggestions = Vec::new();
+    for r in tx::find_pauses(&words, min, keep, s.sequence_rate()) {
+        suggestions.push(json!({"kind":"transcriptGap","start":r.start.0,"end":r.end().0}));
+    }
+    let fillers: Vec<String> = tx::DEFAULT_FILLERS.iter().map(|f| f.to_string()).collect();
+    for hit in tx::find_fillers(&words, &fillers) {
+        let text = words[hit.clone()].iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" ");
+        for r in tx::filler_ranges(&words, &[hit], s.sequence_rate()) {
+            suggestions.push(json!({"kind":"filler","start":r.start.0,"end":r.end().0,"text":text}));
+        }
+    }
+    suggestions.sort_by_key(|v| v["start"].as_i64().unwrap_or_default());
+    let total = suggestions.len();
+    suggestions.truncate(1000);
+    Ok(
+        json!({"schemaVersion":1,"timeBasis":"sequenceElapsed","ticksPerSecond":TICKS_PER_SECOND,"reviewOnly":true,"warning":"Transcript gaps are not verified silence; review speech, music and ambient sound before editing.","total":total,"truncated":total>suggestions.len(),"suggestions":suggestions}),
+    )
+}
+
 fn remove_pauses(s: &mut Session, p: &Value) -> Result<Value> {
     let words = sequence_words(s);
     let min = Tick::from_seconds_f64(f64_p(p, "minSeconds").unwrap_or(1.0));
@@ -548,6 +583,7 @@ pub fn commands() -> Vec<CommandSpec> {
             |s, p| export_transcript(s, p, true),
             false,
         ),
+        spec("transcript.reviewEdits", "Review Editing Suggestions", &[], r#"{"minSeconds":f?,"keepSeconds":f?}"#, has_transcript, review_edits, false),
         spec("transcript.search", "Search Transcript", &[], r#"{"query":str}"#, always, search, false),
         spec("transcript.models", "List Speech Models", &[], "{}", always, models, false),
         spec("transcript.downloadModel", "Download Speech Model", &[], r#"{"model":"whisper-base"?}"#, can_download, download_model, true),
