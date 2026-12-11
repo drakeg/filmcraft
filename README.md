@@ -14,6 +14,8 @@
 
 <h1 align="center">FilmCraft</h1>
 
+> Custom fork: [Mad Mallard development roadmap, sprints and backlog](docs/madmallard/README.md). Upstream project documentation is retained below.
+
 <p align="center">
   <b>Video editing, color and sound; an open-source, professional non-linear video editor, built in pure Rust.</b>
 </p>
