@@ -10,7 +10,7 @@
 //! and at least every *N* seconds while edits keep coming). Each running app holds an OS lock on
 //! `<session>/lock`; when the process dies (crash, `kill -9`, power cut) the lock is released, so on
 //! the next launch any session directory whose lock can be taken and that holds a snapshot is a
-//! recovery candidate ("Recover unsaved changes from <time>?").
+//! recovery candidate ("Recover unsaved changes from `<time>`?").
 //!
 //! **Threading.** The UI thread only hands the worker an `Arc<Project>` (the immutable snapshot the
 //! engine already keeps for undo) — a pointer copy and a channel send. Serialization and all file
@@ -195,13 +195,13 @@ pub struct Preferences {
     pub project_panel: crate::project_panel::ProjectPanelPrefs,
     /// Media Browser: Favorites, recent directories, file types, view, columns.
     pub media_browser: crate::media_browser::MediaBrowserPrefs,
-    /// Settings ▸ AI Integrations: the control port agents connect on while the ArtCraft Launcher's
-    /// switch lets them in, the folders they open from and save to, and what `filmcraft-cli mcp`
-    /// does while the app is closed. Only the person changes them: `prefs.set` and `prefs.reset`
-    /// refuse this section ([`crate::Session::set_agent_settings`] is the dialog's way in).
-    pub integrations: craft_control::agents::AgentSettings,
-    /// Explicit local consent, separate from the shared settings whose default allows control.
-    pub standalone_agent_consent: bool,
+    /// Settings ▸ AI Integrations: whether agents may connect without the suite's `AI-MCP` flag
+    /// ([`Integrations::connect_agents`]; with the flag the ArtCraft Launcher's switch decides), the
+    /// control port they connect on, the folders they open from and save to, and what
+    /// `filmcraft-cli mcp` does while the app is closed. Only the person changes them: `prefs.set`
+    /// and `prefs.reset` refuse this section ([`crate::Session::set_agent_settings`] is the dialog's
+    /// way in).
+    pub integrations: Integrations,
 }
 
 impl Default for Preferences {
@@ -230,8 +230,36 @@ impl Default for Preferences {
             project_panel: Default::default(),
             media_browser: Default::default(),
             integrations: Default::default(),
-            standalone_agent_consent: false,
         }
+    }
+}
+
+/// Settings ▸ AI Integrations: the framework's agent settings, saved flat in the `integrations`
+/// section (`allowAgentControl`, `controlPort`, `readRoot`, `writeRoot`, `whenAppClosed`), and
+/// FilmCraft's own consent, `connectAgents`, as PhotoCraft saves them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Integrations {
+    #[serde(flatten)]
+    pub agents: craft::control::agents::AgentSettings,
+    /// Without the suite's `AI-MCP` flag, agents may connect: the desktop app serves its agent link
+    /// on loopback for plain `filmcraft-cli mcp`, and starts or stops it at once when this changes.
+    /// Off by default, also in a file saved before it existed (a saved Control Port alone doesn't
+    /// turn it on); the `legacy` consent of `craft::control::agents::agents_allowed`. With the flag
+    /// the ArtCraft Launcher's switch decides instead.
+    pub connect_agents: bool,
+}
+
+impl std::ops::Deref for Integrations {
+    type Target = craft::control::agents::AgentSettings;
+    fn deref(&self) -> &Self::Target {
+        &self.agents
+    }
+}
+
+impl std::ops::DerefMut for Integrations {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.agents
     }
 }
 
@@ -439,6 +467,16 @@ impl Preferences {
     /// Parse a preferences document: migrate older layouts, repair values against the schema.
     pub fn from_value(mut v: Value) -> Self {
         settings::migrate(&mut v);
+        // Preserve explicit consent from older custom builds, never infer it from a port.
+        if v.get("standaloneAgentConsent").and_then(Value::as_bool) == Some(true)
+            && v.pointer("/integrations/connectAgents").is_none()
+            && let Some(root) = v.as_object_mut()
+        {
+            let section = root.entry("integrations").or_insert_with(|| serde_json::json!({}));
+            if let Some(section) = section.as_object_mut() {
+                section.insert("connectAgents".into(), Value::Bool(true));
+            }
+        }
         settings::sanitize(&mut v, &Self::default().to_value());
         let mut p: Preferences = serde_json::from_value(v).unwrap_or_default();
         p.clamp();
