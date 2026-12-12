@@ -4,7 +4,7 @@ Reviewed 2026-12-11. Target 1–3 working days per small feature slice, not a de
 
 ## Kanban tracking
 
-Sprint tracking uses the existing Paperclip FilmCraft project board: [/MAD/projects/a3686340-44f0-4175-8269-9b339ff8ee58](/MAD/projects/a3686340-44f0-4175-8269-9b339ff8ee58). The board is shared across project work, while this file remains the authoritative sprint record for FilmCraft.
+Sprint tracking uses the dedicated Paperclip FilmCraft Sprint Board: [/MAD/projects/4128bf07-67b4-4d2f-b06b-a69a4c072c1d](/MAD/projects/4128bf07-67b4-4d2f-b06b-a69a4c072c1d). It is the visible Kanban execution view, while this file remains the authoritative sprint record for FilmCraft.
 
 | Board status | Meaning in this repository |
 |---|---|
