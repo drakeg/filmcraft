@@ -19,6 +19,7 @@ use crate::keyframe::{Param, ParamValue};
 
 pub const TEXT_LAYER: &str = "graphic_text";
 pub const SHAPE_LAYER: &str = "graphic_shape";
+pub const IMAGE_LAYER: &str = "graphic_image";
 
 pub const ALIGN_OPTS: &[&str] = &["Left", "Center", "Right", "Justify"];
 pub const CAPS_OPTS: &[&str] = &["Normal", "All Caps", "Small Caps"];
@@ -28,7 +29,7 @@ pub const FILL_KIND_OPTS: &[&str] = &["Solid", "Linear Gradient"];
 
 /// Whether an effect instance is a graphic layer.
 pub fn is_layer_id(id: &str) -> bool {
-    id == TEXT_LAYER || id == SHAPE_LAYER
+    id == TEXT_LAYER || id == SHAPE_LAYER || id == IMAGE_LAYER
 }
 
 pub fn is_layer(e: &EffectInstance) -> bool {
@@ -188,6 +189,7 @@ pub(crate) fn layer_defs() -> Vec<EffectDef> {
                 p("points", "Path Points", ParamKind::Curve { hue: false }, ParamValue::Curve(vec![]), false, S),
             ],
         ),
+        layer_def(IMAGE_LAYER, "Image", vec![tx("name", "Layer Name", "", false, ""), tx("asset", "Asset", "logo", false, "")]),
     ]
 }
 
@@ -309,9 +311,17 @@ pub struct ShapeProps {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct ImageProps {
+    pub data: Vec<u8>,
+    pub mime: String,
+    pub size: (f32, f32),
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub enum LayerContent {
     Text(TextProps),
     Shape(ShapeProps),
+    Image(ImageProps),
 }
 
 /// A layer evaluated at one time.
@@ -401,6 +411,7 @@ pub fn eval_layer(e: &EffectInstance, t: Tick, frame: (u32, u32)) -> Option<Laye
                 points: val(e, "points", t).as_curve().map(<[_]>::to_vec).unwrap_or_default(),
             })
         }
+        IMAGE_LAYER => LayerContent::Image(ImageProps { data: Vec::new(), mime: String::new(), size: (240.0, 120.0) }),
         _ => return None,
     };
     let mut strokes = Vec::new();

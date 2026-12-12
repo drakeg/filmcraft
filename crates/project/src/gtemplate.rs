@@ -471,6 +471,14 @@ fn shape(uid: u64, name: &str, kind: u32, pos: (f64, f64), size: (f64, f64), col
     e
 }
 
+fn image(uid: u64, name: &str, asset: &str, pos: (f64, f64)) -> EffectInstance {
+    let mut e = EffectInstance { effect: graphic::IMAGE_LAYER.into(), enabled: true, params: Default::default(), masks: Vec::new(), post_fader: false, essential: false, layer: Some(Box::new(LayerExtra { uid, ..Default::default() })) };
+    set(&mut e, "name", ParamValue::Text(name.into()));
+    set(&mut e, "asset", ParamValue::Text(asset.into()));
+    set(&mut e, "position", ParamValue::Vec2(Vec2::new(pos.0, pos.1)));
+    e
+}
+
 fn pin(e: &mut EffectInstance, to: u64, edges: [bool; 4], offsets: [f64; 4]) {
     let p =
         Pin { to: if to == 0 { PinTarget::Frame } else { PinTarget::Layer(to) }, left: edges[0], top: edges[1], right: edges[2], bottom: edges[3], offsets };
@@ -519,8 +527,7 @@ pub fn builtin_templates() -> Vec<GraphicsTemplate> {
     {
         let mut panel = shape(1, "Brand Panel", 0, (420.0, 900.0), (680.0, 170.0), 0x111827);
         set(&mut panel, "opacity", ParamValue::Float(94.0));
-        let mut logo = text(2, "Logo", "LOGO", (170.0, 858.0), 34.0, "Bold");
-        set(&mut logo, "fill_color", rgb(0xffffff));
+        let logo = image(2, "Logo", "logo", (170.0, 858.0));
         let mut title = text(3, "Title", "Your Name", (300.0, 905.0), 58.0, "SemiBold");
         set(&mut title, "fill_color", rgb(0xffffff));
         let mut subtitle = text(4, "Subtitle", "Your role", (302.0, 958.0), 32.0, "Regular");
