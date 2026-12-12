@@ -1,9 +1,18 @@
 use super::*;
 use filmcraft_project::graphic::{new_shape_layer, new_text_layer};
 use filmcraft_project::{ParamValue, find_effect};
+use image::ImageEncoder;
 
 fn set(e: &mut EffectInstance, k: &str, v: ParamValue) {
     e.params.get_mut(k).unwrap_or_else(|| panic!("{k}")).value = v;
+}
+
+fn png_pixel(rgba: [u8; 4]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut bytes)
+        .write_image(&rgba, 1, 1, image::ExtendedColorType::Rgba8)
+        .unwrap();
+    bytes
 }
 
 /// A 5 s graphic clip holding `layers` (canvas 400×300 at 25 fps).
@@ -16,6 +25,43 @@ fn graphic_item(layers: Vec<EffectInstance>) -> TrackItem {
         .unwrap();
     it.effects.extend(layers);
     it
+}
+
+#[test]
+fn image_layer_replacement_changes_rendered_pixels() {
+    let template = filmcraft_project::gtemplate::builtin_templates()
+        .into_iter()
+        .find(|t| t.id == "builtin:brand-lower-third")
+        .unwrap();
+    let (layers, _) = template.instantiate((1920, 1080));
+    let image_layer = layers.iter().find(|layer| layer.effect == filmcraft_project::graphic::IMAGE_LAYER).unwrap();
+    let mut red = eval_layer(image_layer, Tick::ZERO, (1920, 1080)).unwrap();
+    let mut blue = red.clone();
+    let LayerContent::Image(red_image) = &mut red.content else { panic!("brand logo is not an image layer") };
+    red_image.data = png_pixel([255, 0, 0, 255]);
+    red_image.mime = "image/png".into();
+    let LayerContent::Image(blue_image) = &mut blue.content else { panic!("brand logo is not an image layer") };
+    blue_image.data = png_pixel([0, 0, 255, 255]);
+    blue_image.mime = "image/png".into();
+
+    let red = raster_layer(&red, &xform(&Affine::IDENTITY), 1920, 1080).unwrap();
+    let blue = raster_layer(&blue, &xform(&Affine::IDENTITY), 1920, 1080).unwrap();
+    assert!(red.img.px.iter().zip(&blue.img.px).any(|(a, b)| (a - b).abs() > 0.1));
+}
+
+#[test]
+fn invalid_image_data_is_not_rendered() {
+    let template = filmcraft_project::gtemplate::builtin_templates()
+        .into_iter()
+        .find(|t| t.id == "builtin:brand-lower-third")
+        .unwrap();
+    let (layers, _) = template.instantiate((1920, 1080));
+    let image_layer = layers.iter().find(|layer| layer.effect == filmcraft_project::graphic::IMAGE_LAYER).unwrap();
+    let mut spec = eval_layer(image_layer, Tick::ZERO, (1920, 1080)).unwrap();
+    let LayerContent::Image(image) = &mut spec.content else { panic!("brand logo is not an image layer") };
+    image.data = b"not an image".to_vec();
+    image.mime = "image/png".into();
+    assert!(raster_layer(&spec, &xform(&Affine::IDENTITY), 1920, 1080).is_none());
 }
 
 fn ink_box(img: &Image) -> Option<[usize; 4]> {
