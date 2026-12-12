@@ -2,6 +2,12 @@
 
 P0 urgent stability, P1 current creator value, P2 next workflow, P3 discovery. Estimates are relative: S small, M medium, L split before implementation. Status snapshot 2026-12-11; check live Git and PR state before claiming work.
 
+## Kanban synchronization
+
+The backlog is tracked on the existing Paperclip FilmCraft project board: [/MAD/projects/a3686340-44f0-4175-8269-9b339ff8ee58](/MAD/projects/a3686340-44f0-4175-8269-9b339ff8ee58). Use the board statuses `Backlog`, `Ready`, `In progress`, `Review`, `Blocked`, and `Done` as the execution view; their definitions and sprint-close handoff rules are in [`SPRINTS.md`](SPRINTS.md).
+
+This file and `SPRINTS.md` on `madmallard/stable` remain authoritative. Each board card must point to one backlog ID and its GitHub issue or PR. The coordinator updates priority and scope here, the assigned engineer updates implementation state, and QA records review evidence before a card moves to Done. When a card changes status or acceptance criteria, update the relevant GitHub file in the same reviewed change; reconcile board cards from these files after each sprint review. Do not create board-only backlog items or use MMC-prefixed IDs as FilmCraft scope.
+
 | ID | Priority | Size | State | Acceptance criteria |
 |---|---|---|---|---|
 | MM-SYNC-1 | P0 | L | Active | Complete current upstream integration, no unresolved paths, preserve creator features, build/test, open stable-target PR. |
