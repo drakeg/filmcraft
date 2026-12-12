@@ -704,11 +704,11 @@ pub fn builtin_templates() -> Vec<GraphicsTemplate> {
         v.push(t);
     }
 
-    // Branded opener with a replaceable logo line and title.
+    // Branded opener with a editable brand-name line and title.
     {
-        let mut bar = shape(1, "Brand Bar", 0, (0.0, 0.0), (1920.0, 1080.0), 0x0f172a);
+        let mut bar = shape(1, "Brand Bar", 0, (960.0, 540.0), (1920.0, 1080.0), 0x0f172a);
         set(&mut bar, "opacity", ParamValue::Float(96.0));
-        let mut logo = text(2, "Logo", "YOUR LOGO", (960.0, 420.0), 72.0, "Bold");
+        let mut logo = text(2, "Brand Name", "YOUR BRAND", (960.0, 420.0), 72.0, "Bold");
         set(&mut logo, "align", ParamValue::Choice(1));
         set(&mut logo, "fill_color", rgb(0x67e8f9));
         let mut title = text(3, "Title", "Your Story", (960.0, 555.0), 116.0, "Bold");
@@ -718,10 +718,10 @@ pub fn builtin_templates() -> Vec<GraphicsTemplate> {
             "brand-intro",
             "Brand Intro",
             "Branding",
-            "A reusable opener with replaceable logo and title text.",
+            "A reusable opener with editable brand name and title text.",
             5,
             vec![bar, logo, title],
-            vec![ctl("logo", "Logo", 2, "text"), ctl("title", "Title", 3, "text"), ctl("logo_color", "Logo Color", 2, "fill_color")],
+            vec![ctl("logo", "Brand Name", 2, "text"), ctl("title", "Title", 3, "text"), ctl("logo_color", "Brand Name Color", 2, "fill_color")],
         );
         t.graphic.intro = Tick(TICKS_PER_SECOND);
         t.graphic.outro = Tick(TICKS_PER_SECOND);
@@ -730,9 +730,9 @@ pub fn builtin_templates() -> Vec<GraphicsTemplate> {
 
     // Matching end card; the same controls make it suitable for project-local reuse.
     {
-        let mut bar = shape(1, "Brand Bar", 0, (0.0, 0.0), (1920.0, 1080.0), 0x111827);
+        let mut bar = shape(1, "Brand Bar", 0, (960.0, 540.0), (1920.0, 1080.0), 0x111827);
         set(&mut bar, "opacity", ParamValue::Float(96.0));
-        let mut logo = text(2, "Logo", "YOUR LOGO", (960.0, 510.0), 84.0, "Bold");
+        let mut logo = text(2, "Brand Name", "YOUR BRAND", (960.0, 510.0), 84.0, "Bold");
         set(&mut logo, "align", ParamValue::Choice(1));
         set(&mut logo, "fill_color", rgb(0xfacc15));
         let mut sub = text(3, "Message", "Thanks for watching", (960.0, 635.0), 48.0, "Regular");
@@ -742,10 +742,10 @@ pub fn builtin_templates() -> Vec<GraphicsTemplate> {
             "brand-outro",
             "Brand Outro",
             "Branding",
-            "A reusable end card with replaceable logo and message text.",
+            "A reusable end card with editable brand name and message text.",
             5,
             vec![bar, logo, sub],
-            vec![ctl("logo", "Logo", 2, "text"), ctl("message", "Message", 3, "text"), ctl("logo_color", "Logo Color", 2, "fill_color")],
+            vec![ctl("logo", "Brand Name", 2, "text"), ctl("message", "Message", 3, "text"), ctl("logo_color", "Brand Name Color", 2, "fill_color")],
         );
         t.graphic.intro = Tick(TICKS_PER_SECOND);
         t.graphic.outro = Tick(TICKS_PER_SECOND);
@@ -774,6 +774,7 @@ mod tests {
         let all = builtin_templates();
         assert!(all.len() >= 8);
         let mut ids: Vec<&str> = all.iter().map(|t| t.id.as_str()).collect();
+        ids.sort_unstable();
         ids.dedup();
         assert_eq!(ids.len(), all.len());
         for cat in ["Lower Thirds", "Titles", "End Credits", "Callouts"] {
@@ -783,7 +784,7 @@ mod tests {
             let t = all.iter().find(|t| t.id == id).unwrap();
             assert_eq!(t.graphic.intro, Tick(TICKS_PER_SECOND));
             assert_eq!(t.graphic.outro, Tick(TICKS_PER_SECOND));
-            assert!(t.controls.iter().any(|c| c.name == "Logo"));
+            assert!(t.controls.iter().any(|c| c.name == "Brand Name"));
         }
         for t in all {
             t.validate().unwrap_or_else(|e| panic!("{}: {e}", t.name));

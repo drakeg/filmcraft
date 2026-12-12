@@ -482,38 +482,41 @@ fn review_edits(s: &mut Session, p: &Value) -> Result<Value> {
     )
 }
 
-/// Suggest available project media for transcript words that commonly benefit from supporting
-/// visuals. This is deliberately review-only: it never creates or places a clip.
+/// Suggest transcript locations and an inventory of potentially usable video assets.
+/// Neither a keyword nor an inventory entry establishes visual relevance or decodability.
 fn suggest_broll(s: &mut Session, _: &Value) -> Result<Value> {
     const CUES: &[&str] = &["city", "building", "car", "food", "landscape", "mountain", "ocean", "product", "screen", "street", "travel", "work"];
+    const LIMIT: usize = 1000;
+    const MEDIA_LIMIT: usize = 100;
     let words = sequence_words(s);
-    let available: Vec<Value> = s
+    let mut available: Vec<_> = s
         .project
         .items
         .values()
-        .filter_map(|item| {
-            let media = item.as_media()?;
-            (media.info.has_video() && !media.offline && s.media.offline_status(item.id).is_none()).then(|| {
-                json!({"item": item.id.0, "name": item.name})
-            })
-        })
+        .filter(|item| item.as_media().is_some_and(|media| media.info.has_video() && !media.offline && s.media.offline_status(item.id).is_none()))
         .collect();
+    available.sort_by_key(|item| item.id.0);
+    let media_total = available.len();
+    let available: Vec<_> = available.into_iter().take(MEDIA_LIMIT).map(|item| json!({"item": item.id.0, "name": item.name})).collect();
     let mut suggestions = Vec::new();
+    let mut total = 0;
     for (index, word) in words.iter().enumerate() {
         let cue = word.text.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
-        if CUES.contains(&cue) && !available.is_empty() {
-            suggestions.push(json!({
-                "kind": "brollOpportunity",
-                "cue": word.text,
-                "from": index,
-                "to": index,
-                "start": word.start.0,
-                "end": word.end.0,
-                "availableMedia": available.clone(),
-            }));
+        if CUES.contains(&cue.as_str()) && word.end > word.start && !available.is_empty() {
+            total += 1;
+            if suggestions.len() < LIMIT {
+                suggestions.push(json!({
+                    "kind": "brollOpportunity", "cue": word.text, "from": index, "to": index,
+                    "start": word.start.0, "end": word.end.0,
+                }));
+            }
         }
     }
-    Ok(json!({"schemaVersion": 1, "timeBasis": "sequenceElapsed", "reviewOnly": true, "autoCut": false, "suggestions": suggestions}))
+    Ok(json!({"schemaVersion": 1, "timeBasis": "sequenceElapsed", "ticksPerSecond": TICKS_PER_SECOND,
+        "reviewOnly": true, "autoCut": false, "suggestions": suggestions, "total": total,
+        "truncated": total > suggestions.len(), "availableMedia": available, "mediaTotal": media_total,
+        "mediaTruncated": media_total > available.len(),
+        "warning": "Keyword cues only; inventory media are not relevance-matched or verified playable. Review actual footage before placement."}))
 }
 
 fn remove_pauses(s: &mut Session, p: &Value) -> Result<Value> {
