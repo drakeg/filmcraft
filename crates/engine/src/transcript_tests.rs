@@ -226,14 +226,14 @@ fn review_edits_is_nondestructive_and_validates_parameters() {
 #[test]
 fn review_edits_flags_repeated_phrases_with_context_without_mutating() {
     let (mut s, item, _) = session();
-    let t = json!({"language":"en","words":[
-        {"text":"Before","start":0,"end":50000000},
-        {"text":"we","start":60000000,"end":100000000},
-        {"text":"ship","start":110000000,"end":160000000},
-        {"text":"we","start":220000000,"end":260000000},
-        {"text":"ship","start":270000000,"end":320000000},
-        {"text":"After","start":330000000,"end":380000000}
-    ]});
+    let sin = s.active_sequence().unwrap().audio_tracks[0].items[0].source_in;
+    let mut t = Transcript { language: "en".into(), ..Default::default() };
+    for (text, a, b) in [("Before", 0.1, 0.3), ("we", 0.4, 0.6), ("ship", 0.7, 1.0), ("we", 1.4, 1.6), ("ship", 1.7, 2.0), ("After", 2.1, 2.3)] {
+        let mut w = Word::new(text, sin + Tick::from_seconds_f64(a), sin + Tick::from_seconds_f64(b));
+        w.speaker = Some(0);
+        t.words.push(w);
+    }
+    t.normalize();
     s.execute("transcript.set", json!({"item":item.0,"transcript":t})).unwrap();
     let before = s.project.clone();
     let r = s.execute("transcript.reviewEdits", json!({})).unwrap();

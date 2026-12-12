@@ -280,7 +280,7 @@ pub struct RepeatedPhrase {
     pub second: std::ops::Range<usize>,
 }
 
-/// Find likely repeated takes in a sequence transcript. Single-word repetitions are excluded
+/// Find possible repeated takes within a clip; matching text does not establish intent. Single-word repetitions are excluded
 /// because they commonly carry emphasis ("yes, yes") or natural disfluency. A pause between the
 /// phrases is required, while a long pause or speaker change keeps intentional dialogue separate.
 pub fn find_repeated_phrases(words: &[SeqWord], min_words: usize, max_words: usize, max_gap: Tick) -> Vec<RepeatedPhrase> {
@@ -289,19 +289,19 @@ pub fn find_repeated_phrases(words: &[SeqWord], min_words: usize, max_words: usi
     let norm: Vec<String> = words.iter().map(SeqWord::normalized).collect();
     let mut out = Vec::new();
     for a in 0..norm.len() {
-        let longest = max_words.min(norm.len().saturating_sub(a + 1));
+        let longest = max_words.min((norm.len() - a) / 2);
         for len in (min_words..=longest).rev() {
             let b = a + len;
             let Some(second) = words.get(b..b + len) else { continue };
-            if words[a].speaker != second[0].speaker || words[a..b].iter().any(|w| w.speaker != words[a].speaker) {
+            if words[a..b].iter().chain(second).any(|w| w.speaker != words[a].speaker || w.clip != words[a].clip) {
                 continue;
             }
-            if norm[a..b] != norm[b..b + len] || words[b].start - words[a + len - 1].end > max_gap {
+            if norm[a..b].iter().any(String::is_empty) || norm[a..b] != norm[b..b + len] || words[b].start - words[a + len - 1].end > max_gap {
                 continue;
             }
             // A real repeated take has a discernible boundary; adjacent duplicate words are
             // intentional emphasis/disfluency rather than an editing candidate.
-            if words[b].start <= words[a + len - 1].end {
+            if words[b].start <= words[a..b].iter().map(|w| w.end).max().unwrap_or(words[a].end) {
                 continue;
             }
             let phrase = words[a..b].iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" ");
