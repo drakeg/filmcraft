@@ -5,7 +5,7 @@ Reviewed 2026-12-11. Target 1–3 working days per small feature slice, not a de
 | Sprint | Goal | Status | Acceptance gate |
 |---|---|---|---|
 | S0 | Creator foundations | Merged | Chapters, transcripts, thumbnail, metadata, Finder open: PRs #4–8; retain behavior during sync. |
-| S1 | Nondestructive editing review | In progress | PR #9: transcript gap/filler suggestions; verify no project or history mutation; add contextual review UI and explicit selected-cut/undo flow in separate PRs. |
+| S1 | Nondestructive editing review | In progress | PR #9 merged: transcript gap/filler suggestions; MM-EDIT-1A: nested speech safety regression; add contextual review UI and explicit selected-cut/undo flow in separate PRs. |
 | S2 | Faster episode assembly | Planned | Repeated speech candidates, B-roll candidates, reusable branded intro/outro and audio presets; review before applying; no speech or media silently lost. |
 | S3 | Unified publishing workspace | Planned | Export video, captions, transcripts, chapters, thumbnail and metadata with validation and per-channel presets; no upload. |
 | S4 | Shorts workflow | Planned | Duplicate source sequence safely, vertical reframing, caption safe zones, per-platform export, review before export. |
