@@ -208,6 +208,39 @@ fn pauses_are_found_and_removed_in_one_pass() {
 }
 
 #[test]
+fn nested_speech_does_not_create_a_false_pause() {
+    let mut words = sequence_words(&whole(), &transcripts());
+    words.truncate(4);
+    for (word, (start, end)) in words.iter_mut().zip([(0.0, 10.0), (2.0, 3.0), (8.0, 9.0), (12.0, 13.0)]) {
+        word.start = s(start);
+        word.end = s(end);
+    }
+    let gaps = find_pauses(&words, s(1.0), s(0.1), R);
+    assert_eq!(gaps.len(), 1);
+    let gap = gaps[0];
+    assert!(gap.start >= s(10.1));
+    assert!(gap.end() <= s(11.9));
+    assert!(words.iter().all(|w| gap.end() <= w.start || gap.start >= w.end));
+    assert!(find_pauses(&words[..3], s(1.0), Tick::ZERO, R).is_empty());
+}
+
+#[test]
+fn pause_padding_is_preserved_at_fractional_frame_boundaries() {
+    let mut words = sequence_words(&whole(), &transcripts());
+    words.truncate(2);
+    words[0].start = s(0.0);
+    words[0].end = s(0.51);
+    words[1].start = s(2.03);
+    words[1].end = s(2.4);
+    let gaps = find_pauses(&words, s(1.0), s(0.1), R);
+    assert_eq!(gaps.len(), 1);
+    assert!(gaps[0].start >= s(0.61));
+    assert!(gaps[0].end() <= s(1.93));
+    assert_eq!(R.snap(gaps[0].start), gaps[0].start);
+    assert_eq!(R.snap(gaps[0].end()), gaps[0].end());
+}
+
+#[test]
 fn fillers_are_found_with_phrases_and_removed() {
     let mut q = whole();
     let w = sequence_words(&q, &transcripts());
