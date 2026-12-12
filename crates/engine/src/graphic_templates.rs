@@ -509,7 +509,7 @@ fn export_template(s: &mut Session, p: &Value) -> Result<Value> {
         layers,
         graphic: meta,
         controls,
-        resources: gtemplate::Resources { fonts },
+        resources: gtemplate::Resources { fonts, images: Vec::new() },
         ..Default::default()
     };
     t.validate().map_err(|e| EngineError::Other(e.to_string()))?;
