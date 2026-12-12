@@ -212,14 +212,19 @@ pub fn media_word_range(t: &Transcript, a: usize, b: usize, rate: FrameRate) -> 
     Some(TimeRange::from_bounds(s, e2))
 }
 
-/// Pauses between consecutive words of at least `min`, as the ranges to remove: each keeps `keep`
+/// Pauses between covered speech intervals of at least `min`, as the ranges to remove: each keeps `keep`
 /// of silence next to both words and is snapped inward to frames (pauses shorter than one frame
 /// after that are skipped).
 pub fn find_pauses(words: &[SeqWord], min: Tick, keep: Tick, rate: FrameRate) -> Vec<TimeRange> {
     let mut out = Vec::new();
-    for p in words.windows(2) {
-        let (a, b) = (p[0].end, p[1].start);
-        if b - a < min || b <= a {
+    let Some(first) = words.first() else { return out };
+    // Words are ordered by start, not end. Nested speech must not expose a
+    // false pause while an earlier, longer word is still active.
+    let mut covered_end = first.end;
+    for word in &words[1..] {
+        let (a, b) = (covered_end, word.start);
+        covered_end = covered_end.max(word.end);
+        if b <= a || b - a < min {
             continue;
         }
         let s = a + keep;
