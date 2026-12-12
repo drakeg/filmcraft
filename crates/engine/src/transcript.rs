@@ -458,6 +458,22 @@ fn review_edits(s: &mut Session, p: &Value) -> Result<Value> {
             suggestions.push(json!({"kind":"filler","start":r.start.0,"end":r.end().0,"text":text}));
         }
     }
+    let repeated = tx::find_repeated_phrases(&words, 2, 8, Tick::from_seconds_f64(3.0));
+    for hit in repeated {
+        let context_start = hit.first.start.saturating_sub(1);
+        let context_end = (hit.second.end + 1).min(words.len());
+        suggestions.push(json!({
+            "kind": "repeatedPhrase",
+            "text": hit.phrase,
+            "start": words[hit.first.start].start.0,
+            "end": words[hit.second.end - 1].end.0,
+            "occurrences": [
+                {"from": hit.first.start, "to": hit.first.end - 1, "start": words[hit.first.start].start.0, "end": words[hit.first.end - 1].end.0},
+                {"from": hit.second.start, "to": hit.second.end - 1, "start": words[hit.second.start].start.0, "end": words[hit.second.end - 1].end.0}
+            ],
+            "context": {"from": context_start, "to": context_end - 1}
+        }));
+    }
     suggestions.sort_by_key(|v| v["start"].as_i64().unwrap_or_default());
     let total = suggestions.len();
     suggestions.truncate(1000);

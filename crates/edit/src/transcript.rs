@@ -265,6 +265,48 @@ pub fn find_fillers(words: &[SeqWord], fillers: &[String]) -> Vec<std::ops::Rang
     out
 }
 
+/// A repeated phrase candidate: the same multi-word phrase is spoken twice by the same speaker
+/// close together. The two occurrences remain separate so review tools can preserve the words
+/// around the repetition instead of treating the whole passage as one removable range.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RepeatedPhrase {
+    pub phrase: String,
+    pub first: std::ops::Range<usize>,
+    pub second: std::ops::Range<usize>,
+}
+
+/// Find likely repeated takes in a sequence transcript. Single-word repetitions are excluded
+/// because they commonly carry emphasis ("yes, yes") or natural disfluency. A pause between the
+/// phrases is required, while a long pause or speaker change keeps intentional dialogue separate.
+pub fn find_repeated_phrases(words: &[SeqWord], min_words: usize, max_words: usize, max_gap: Tick) -> Vec<RepeatedPhrase> {
+    let min_words = min_words.max(2);
+    let max_words = max_words.max(min_words);
+    let norm: Vec<String> = words.iter().map(SeqWord::normalized).collect();
+    let mut out = Vec::new();
+    for a in 0..norm.len() {
+        let longest = max_words.min(norm.len().saturating_sub(a + 1));
+        for len in (min_words..=longest).rev() {
+            let b = a + len;
+            let Some(second) = words.get(b..b + len) else { continue };
+            if words[a].speaker != second[0].speaker || words[a..b].iter().any(|w| w.speaker != words[a].speaker) {
+                continue;
+            }
+            if norm[a..b] != norm[b..b + len] || words[b].start - words[a + len - 1].end > max_gap {
+                continue;
+            }
+            // A real repeated take has a discernible boundary; adjacent duplicate words are
+            // intentional emphasis/disfluency rather than an editing candidate.
+            if words[b].start <= words[a + len - 1].end {
+                continue;
+            }
+            let phrase = words[a..b].iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" ");
+            out.push(RepeatedPhrase { phrase, first: a..b, second: b..b + len });
+            break; // report the longest phrase at this start
+        }
+    }
+    out
+}
+
 /// Timeline ranges removing the filler words `hits`: each word range snapped to the nearest frames
 /// (never into the neighbouring words' frames).
 pub fn filler_ranges(words: &[SeqWord], hits: &[std::ops::Range<usize>], rate: FrameRate) -> Vec<TimeRange> {

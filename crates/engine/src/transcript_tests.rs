@@ -222,3 +222,25 @@ fn review_edits_is_nondestructive_and_validates_parameters() {
     assert_eq!(s.history.undo.len(), undo);
     assert_eq!(s.playhead(), playhead);
 }
+
+#[test]
+fn review_edits_flags_repeated_phrases_with_context_without_mutating() {
+    let (mut s, item, _) = session();
+    let t = json!({"language":"en","words":[
+        {"text":"Before","start":0,"end":50000000},
+        {"text":"we","start":60000000,"end":100000000},
+        {"text":"ship","start":110000000,"end":160000000},
+        {"text":"we","start":220000000,"end":260000000},
+        {"text":"ship","start":270000000,"end":320000000},
+        {"text":"After","start":330000000,"end":380000000}
+    ]});
+    s.execute("transcript.set", json!({"item":item.0,"transcript":t})).unwrap();
+    let before = s.project.clone();
+    let r = s.execute("transcript.reviewEdits", json!({})).unwrap();
+    let hit = r["suggestions"].as_array().unwrap().iter().find(|v| v["kind"] == "repeatedPhrase").expect("repeated phrase");
+    assert_eq!(hit["text"], "we ship");
+    assert_eq!(hit["occurrences"].as_array().unwrap().len(), 2);
+    assert_eq!(hit["context"]["from"], 0);
+    assert_eq!(hit["context"]["to"], 5);
+    assert_eq!(*s.project, *before);
+}
