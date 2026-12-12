@@ -482,6 +482,40 @@ fn review_edits(s: &mut Session, p: &Value) -> Result<Value> {
     )
 }
 
+/// Suggest available project media for transcript words that commonly benefit from supporting
+/// visuals. This is deliberately review-only: it never creates or places a clip.
+fn suggest_broll(s: &mut Session, _: &Value) -> Result<Value> {
+    const CUES: &[&str] = &["city", "building", "car", "food", "landscape", "mountain", "ocean", "product", "screen", "street", "travel", "work"];
+    let words = sequence_words(s);
+    let available: Vec<Value> = s
+        .project
+        .items
+        .values()
+        .filter_map(|item| {
+            let media = item.as_media()?;
+            (media.info.has_video() && !media.offline && s.media.offline_status(item.id).is_none()).then(|| {
+                json!({"item": item.id.0, "name": item.name})
+            })
+        })
+        .collect();
+    let mut suggestions = Vec::new();
+    for (index, word) in words.iter().enumerate() {
+        let cue = word.text.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+        if CUES.contains(&cue) && !available.is_empty() {
+            suggestions.push(json!({
+                "kind": "brollOpportunity",
+                "cue": word.text,
+                "from": index,
+                "to": index,
+                "start": word.start.0,
+                "end": word.end.0,
+                "availableMedia": available.clone(),
+            }));
+        }
+    }
+    Ok(json!({"schemaVersion": 1, "timeBasis": "sequenceElapsed", "reviewOnly": true, "autoCut": false, "suggestions": suggestions}))
+}
+
 fn remove_pauses(s: &mut Session, p: &Value) -> Result<Value> {
     let words = sequence_words(s);
     let min = Tick::from_seconds_f64(f64_p(p, "minSeconds").unwrap_or(1.0));
@@ -600,6 +634,7 @@ pub fn commands() -> Vec<CommandSpec> {
             false,
         ),
         spec("transcript.reviewEdits", "Review Editing Suggestions", &[], r#"{"minSeconds":f?,"keepSeconds":f?}"#, has_transcript, review_edits, false),
+        spec("transcript.suggestBroll", "Suggest B-roll Opportunities", &[], "{}", has_transcript, suggest_broll, false),
         spec("transcript.search", "Search Transcript", &[], r#"{"query":str}"#, always, search, false),
         spec("transcript.models", "List Speech Models", &[], "{}", always, models, false),
         spec("transcript.downloadModel", "Download Speech Model", &[], r#"{"model":"whisper-base"?}"#, can_download, download_model, true),

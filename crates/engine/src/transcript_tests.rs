@@ -73,6 +73,21 @@ fn generate_inspect_search_and_rename() {
 }
 
 #[test]
+fn suggest_broll_is_read_only_and_reports_only_available_media() {
+    let (mut s, item, _) = session();
+    s.execute("transcript.generate", json!({"items": [item.0]})).unwrap();
+    let before = s.project.clone();
+    let r = s.execute("transcript.suggestBroll", json!({})).unwrap();
+    assert_eq!(r["reviewOnly"], true);
+    assert_eq!(r["autoCut"], false);
+    for suggestion in r["suggestions"].as_array().unwrap() {
+        assert_eq!(suggestion["kind"], "brollOpportunity");
+        assert!(suggestion["availableMedia"].as_array().unwrap().iter().all(|m| s.project.items.contains_key(&ItemId(m["item"].as_u64().unwrap()))));
+    }
+    assert_eq!(s.project, before, "suggestions must not mutate the project");
+}
+
+#[test]
 fn select_extract_and_lift_by_words() {
     let (mut s, item, _) = session();
     s.execute("transcript.generate", json!({"items": [item.0]})).unwrap();
