@@ -396,3 +396,24 @@ fn a_long_repeated_prefix_does_not_make_search_quadratic() {
     // (a quadratic search would need ~10^8 comparisons here; the result is the check, not a clock)
     assert!(search(&words, &query).is_empty());
 }
+
+#[test]
+fn repeated_phrase_requires_consistent_speaker_and_clip() {
+    let mut w = sequence_words(&whole(), &transcripts());
+    w.truncate(4);
+    for (i, word) in w.iter_mut().enumerate() {
+        word.text = ["we", "ship", "we", "ship"][i].into();
+        word.start = s(i as f64);
+        word.end = s(i as f64 + 0.5);
+        word.speaker = Some("A".into());
+    }
+    assert_eq!(find_repeated_phrases(&w, 2, 8, s(3.0)).len(), 1);
+    w[3].speaker = Some("B".into());
+    assert!(find_repeated_phrases(&w, 2, 8, s(3.0)).is_empty());
+    w[3].speaker = Some("A".into());
+    w[3].clip = ClipId(999);
+    assert!(find_repeated_phrases(&w, 2, 8, s(3.0)).is_empty());
+    w[3].clip = w[0].clip;
+    w[2].start = w[1].end;
+    assert!(find_repeated_phrases(&w, 2, 8, s(3.0)).is_empty());
+}
