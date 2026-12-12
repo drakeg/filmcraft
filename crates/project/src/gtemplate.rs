@@ -61,11 +61,12 @@ pub enum ControlKind {
     Checkbox,
     Font,
     Position,
+    Asset,
 }
 
 impl ControlKind {
-    pub const ALL: [ControlKind; 6] =
-        [ControlKind::Text, ControlKind::Color, ControlKind::Slider, ControlKind::Checkbox, ControlKind::Font, ControlKind::Position];
+    pub const ALL: [ControlKind; 7] =
+        [ControlKind::Text, ControlKind::Color, ControlKind::Slider, ControlKind::Checkbox, ControlKind::Font, ControlKind::Position, ControlKind::Asset];
     pub fn name(self) -> &'static str {
         match self {
             ControlKind::Text => "text",
@@ -74,6 +75,7 @@ impl ControlKind {
             ControlKind::Checkbox => "checkbox",
             ControlKind::Font => "font",
             ControlKind::Position => "position",
+            ControlKind::Asset => "asset",
         }
     }
     pub fn from_name(s: &str) -> Option<ControlKind> {
@@ -132,6 +134,8 @@ pub struct TemplateLink {
     pub id: String,
     pub name: String,
     pub controls: Vec<TemplateControl>,
+    #[serde(default, skip_serializing_if = "Resources::is_empty")]
+    pub resources: Resources,
 }
 
 /// A font embedded in a template.
@@ -148,16 +152,29 @@ pub struct FontResource {
     pub data: String,
 }
 
+/// A replaceable image bundled with, or referenced by, a template.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ImageResource {
+    pub id: String,
+    pub file: String,
+    pub mime: String,
+    /// Base64-encoded image bytes. An empty value denotes a project-local replacement.
+    pub data: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Resources {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fonts: Vec<FontResource>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<ImageResource>,
 }
 
 impl Resources {
     pub fn is_empty(&self) -> bool {
-        self.fonts.is_empty()
+        self.fonts.is_empty() && self.images.is_empty()
     }
 }
 
@@ -295,6 +312,9 @@ impl GraphicsTemplate {
             if c.id.is_empty() || !ids.insert(c.id.as_str()) {
                 return bad(format!("control `{}` has no unique id", c.name));
             }
+            if c.kind == ControlKind::Asset && c.layer == 0 && c.param == "asset" {
+                continue;
+            }
             let Some(l) = layers.get(&c.layer) else {
                 return bad(format!("control `{}` points at a missing layer", c.name));
             };
@@ -305,6 +325,15 @@ impl GraphicsTemplate {
         for f in &self.resources.fonts {
             if base64_decode(&f.data).is_none() {
                 return bad(format!("font `{}` is not valid base64", f.family));
+            }
+        }
+        let mut image_ids = HashSet::with_capacity(self.resources.images.len());
+        for image in &self.resources.images {
+            if image.id.is_empty() || !image_ids.insert(image.id.as_str()) {
+                return bad("image resources must have unique non-empty ids".into());
+            }
+            if image.data.is_empty() || base64_decode(&image.data).is_none() {
+                return bad(format!("image `{}` is not valid base64", image.id));
             }
         }
         Ok(())
@@ -351,7 +380,12 @@ impl GraphicsTemplate {
             }
         }
         let mut meta = self.graphic.clone();
-        meta.template = Some(TemplateLink { id: self.id.clone(), name: self.name.clone(), controls: self.controls.clone() });
+        meta.template = Some(TemplateLink {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            controls: self.controls.clone(),
+            resources: self.resources.clone(),
+        });
         (layers, meta)
     }
 }
@@ -479,6 +513,32 @@ fn builtin(
 /// callouts, a ticker), defined here in code. Designed at 1920×1080 with the bundled Inter font.
 pub fn builtin_templates() -> Vec<GraphicsTemplate> {
     let mut v = Vec::new();
+
+    // Brand lower third: the logo is a replaceable image resource, so projects can swap the
+    // bundled mark without changing the template layout or its timing.
+    {
+        let mut panel = shape(1, "Brand Panel", 0, (420.0, 900.0), (680.0, 170.0), 0x111827);
+        set(&mut panel, "opacity", ParamValue::Float(94.0));
+        let mut logo = text(2, "Logo", "LOGO", (170.0, 858.0), 34.0, "Bold");
+        set(&mut logo, "fill_color", rgb(0xffffff));
+        let mut title = text(3, "Title", "Your Name", (300.0, 905.0), 58.0, "SemiBold");
+        set(&mut title, "fill_color", rgb(0xffffff));
+        let mut subtitle = text(4, "Subtitle", "Your role", (302.0, 958.0), 32.0, "Regular");
+        set(&mut subtitle, "fill_color", rgb(0x93c5fd));
+        let mut t = builtin(
+            "brand-lower-third", "Brand Lower Third", "Lower Thirds",
+            "A reusable branded lower third with a replaceable logo asset.", 6,
+            vec![panel, logo, title, subtitle],
+            vec![
+                ctl("title", "Title", 3, "text"),
+                ctl("subtitle", "Subtitle", 4, "text"),
+                TemplateControl { id: "logo".into(), name: "Logo".into(), kind: ControlKind::Asset, layer: 0, param: "asset".into(), ..Default::default() },
+                ctl("panel_color", "Panel Color", 1, "fill_color"),
+            ],
+        );
+        t.resources.images.push(ImageResource { id: "logo".into(), file: "logo.svg".into(), mime: "image/svg+xml".into(), data: "PHN2Zy8+".into() });
+        v.push(t);
+    }
 
     // Lower third: a slab that grows with the name, a small accent square and a role line.
     {
@@ -721,8 +781,9 @@ pub fn builtin_templates() -> Vec<GraphicsTemplate> {
             "A reusable opener with replaceable logo and title text.",
             5,
             vec![bar, logo, title],
-            vec![ctl("logo", "Logo", 2, "text"), ctl("title", "Title", 3, "text"), ctl("logo_color", "Logo Color", 2, "fill_color")],
+            vec![TemplateControl { id: "logo".into(), name: "Logo".into(), kind: ControlKind::Asset, layer: 0, param: "asset".into(), ..Default::default() }, ctl("title", "Title", 3, "text"), ctl("logo_color", "Logo Color", 2, "fill_color")],
         );
+        t.resources.images.push(ImageResource { id: "logo".into(), file: "logo.svg".into(), mime: "image/svg+xml".into(), data: "PHN2Zy8+".into() });
         t.graphic.intro = Tick(TICKS_PER_SECOND);
         t.graphic.outro = Tick(TICKS_PER_SECOND);
         v.push(t);
@@ -745,8 +806,9 @@ pub fn builtin_templates() -> Vec<GraphicsTemplate> {
             "A reusable end card with replaceable logo and message text.",
             5,
             vec![bar, logo, sub],
-            vec![ctl("logo", "Logo", 2, "text"), ctl("message", "Message", 3, "text"), ctl("logo_color", "Logo Color", 2, "fill_color")],
+            vec![TemplateControl { id: "logo".into(), name: "Logo".into(), kind: ControlKind::Asset, layer: 0, param: "asset".into(), ..Default::default() }, ctl("message", "Message", 3, "text"), ctl("logo_color", "Logo Color", 2, "fill_color")],
         );
+        t.resources.images.push(ImageResource { id: "logo".into(), file: "logo.svg".into(), mime: "image/svg+xml".into(), data: "PHN2Zy8+".into() });
         t.graphic.intro = Tick(TICKS_PER_SECOND);
         t.graphic.outro = Tick(TICKS_PER_SECOND);
         v.push(t);
@@ -772,7 +834,7 @@ mod tests {
     #[test]
     fn builtins_are_valid_and_round_trip() {
         let all = builtin_templates();
-        assert!(all.len() >= 8);
+        assert!(all.len() >= 9);
         let mut ids: Vec<&str> = all.iter().map(|t| t.id.as_str()).collect();
         ids.dedup();
         assert_eq!(ids.len(), all.len());
@@ -830,6 +892,29 @@ mod tests {
         assert_eq!(slug("My Lower Third!"), "my-lower-third");
         assert_eq!(ControlKind::for_param("background_opacity"), ControlKind::Slider);
         assert_eq!(ControlKind::for_param("shadow"), ControlKind::Checkbox);
+    }
+
+    #[test]
+    fn brand_logo_resource_replacement_survives_template_round_trip() {
+        let mut t = builtin_templates().into_iter().find(|t| t.id == "builtin:brand-lower-third").unwrap();
+        let logo = t.resources.images.iter_mut().find(|image| image.id == "logo").unwrap();
+        logo.file = "project-logo.png".into();
+        logo.mime = "image/png".into();
+        logo.data = base64_encode(b"project logo");
+        t.validate().unwrap();
+        let expected_logo = logo.clone();
+        let (layers, meta) = t.instantiate((1920, 1080));
+        assert_eq!(layers.len(), t.layers.len());
+        assert_eq!(meta.template.as_ref().unwrap().controls.iter().find(|c| c.id == "logo").unwrap().kind, ControlKind::Asset);
+        let round_trip = GraphicsTemplate::from_bytes(t.to_json().as_bytes()).unwrap();
+        assert_eq!(round_trip.resources.images[0], expected_logo);
+    }
+
+    #[test]
+    fn asset_controls_require_a_valid_image_resource() {
+        let mut t = builtin_templates().into_iter().find(|t| t.id == "builtin:brand-lower-third").unwrap();
+        t.resources.images[0].data = "not-base64".into();
+        assert!(matches!(t.validate(), Err(TemplateError::Invalid(message)) if message.contains("not valid base64")));
     }
 
     #[test]

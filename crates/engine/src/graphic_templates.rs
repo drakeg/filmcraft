@@ -144,6 +144,7 @@ fn entry_json(e: &LibraryEntry) -> Value {
         "canvas": t.canvas, "duration": t.duration.0, "seconds": t.duration.seconds(), "layers": t.layers.len(),
         "roll": t.graphic.roll.mode.label(), "controls": t.controls.iter().map(control_json).collect::<Vec<_>>(),
         "fonts": t.resources.fonts.iter().map(|f| json!({"family": f.family, "style": f.style, "license": f.license})).collect::<Vec<_>>(),
+        "images": t.resources.images.iter().map(|i| json!({"id": i.id, "file": i.file, "mime": i.mime})).collect::<Vec<_>>(),
     })
 }
 
@@ -231,6 +232,13 @@ fn list_templates(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// Value of a control on a placed graphic, as JSON.
 fn control_value(it: &TrackItem, c: &TemplateControl, mt: Tick) -> Value {
+    if c.kind == ControlKind::Asset && c.layer == 0 && c.param == "asset" {
+        return it.graphic.as_ref()
+            .and_then(|m| m.template.as_ref())
+            .and_then(|t| t.resources.images.iter().find(|image| image.id == c.id))
+            .map(|image| json!({"file": image.file, "mime": image.mime, "data": image.data}))
+            .unwrap_or(Value::Null);
+    }
     let Some(e) = it.effects.iter().find(|e| graphic::is_layer(e) && layer_uid(e) == c.layer) else { return Value::Null };
     if c.param == "enabled" {
         return json!(e.enabled);
@@ -282,6 +290,31 @@ fn set_controls(s: &mut Session, clip: ClipId, values: &serde_json::Map<String, 
             .find(|c| c.id == *k)
             .or_else(|| link.controls.iter().find(|c| c.name.eq_ignore_ascii_case(k)))
             .ok_or_else(|| bad("graphics.template.set", format!("the template has no property `{k}`")))?;
+        if c.kind == ControlKind::Asset && c.layer == 0 && c.param == "asset" {
+            let Value::Object(asset) = v else { return Err(bad("graphics.template.set", "asset value must be an object")) };
+            let file = asset.get("file").and_then(Value::as_str).unwrap_or("");
+            let mime = asset.get("mime").and_then(Value::as_str).unwrap_or("");
+            let data = asset.get("data").and_then(Value::as_str).unwrap_or("");
+            if file.is_empty() || mime.is_empty() || base64_decode(data).is_none() {
+                return Err(bad("graphics.template.set", "asset requires file, mime and valid base64 data"));
+            }
+            let id = c.id.clone();
+            let file = file.to_string();
+            let mime = mime.to_string();
+            let data = data.to_string();
+            s.edit_sequence("Change Template Asset", move |q, _, _| {
+                let (_, item) = q.find_item_mut(clip).ok_or(filmcraft_edit::EditError::NoItem(clip))?;
+                let Some(meta) = item.graphic.as_mut() else { return Err(filmcraft_edit::EditError::NoItem(clip)); };
+                let Some(template) = meta.template.as_mut() else { return Err(filmcraft_edit::EditError::NoItem(clip)); };
+                let image = template.resources.images.iter_mut().find(|image| image.id == id).ok_or(filmcraft_edit::EditError::NoItem(clip))?;
+                image.file = file;
+                image.mime = mime;
+                image.data = data;
+                Ok(())
+            })?;
+            n += 1;
+            continue;
+        }
         let ei = it
             .effects
             .iter()
