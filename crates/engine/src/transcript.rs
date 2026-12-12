@@ -501,7 +501,7 @@ fn suggest_broll(s: &mut Session, _: &Value) -> Result<Value> {
     let mut suggestions = Vec::new();
     for (index, word) in words.iter().enumerate() {
         let cue = word.text.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
-        if CUES.contains(&cue) && !available.is_empty() {
+        if CUES.contains(&cue.as_str()) && !available.is_empty() {
             suggestions.push(json!({
                 "kind": "brollOpportunity",
                 "cue": word.text,
