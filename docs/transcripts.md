@@ -26,6 +26,7 @@ the control channel and MCP agents can do the same.
 | `transcript.set` | Store a transcript you bring (JSON: `language`, `speakers`, `words` with `text`/`start`/`end`/`speaker`); it is sorted and made well formed. |
 | `transcript.delete` | Remove transcripts. |
 | `transcript.inspect` | The sequence transcript: words (index, text, sequence times, speaker, clip), paragraphs, speakers, the word at the playhead. |
+| `transcript.reviewEdits` | Review transcript gaps and filler words without applying edits; see below. |
 | `transcript.search` | Word-index ranges matching a phrase (case and punctuation ignored; the last word may be a prefix). |
 | `transcript.select` | Mark In/Out around words `from..=to` (frame-snapped outward) and move the playhead there. |
 | `transcript.extract` / `transcript.lift` | Extract (ripple) or lift the words' frames on the targeted tracks. |
@@ -34,6 +35,12 @@ the control channel and MCP agents can do the same.
 | `transcript.removePauses` | Ripple-delete pauses longer than `minSeconds`, keeping `keepSeconds` of air on both sides. |
 | `transcript.createCaptions` | Lay the words out as captions on a new caption track (`maxChars`, `lines`, `minSeconds`, `maxSeconds`, `gapFrames`). |
 | `transcript.models` / `transcript.downloadModel` | List the speech models (size, licence, installed) / download one. |
+
+### Review editing suggestions
+
+Run `transcript.reviewEdits` after transcribing the sequence. Optional numeric parameters are `minSeconds` (default 2, range 0.1–60) and `keepSeconds` (default 0.25, range 0–60), which retains air on each side of a gap. The command does not change the project or undo history.
+
+The JSON report uses `timeBasis: sequenceElapsed` and `ticksPerSecond` to interpret suggestion `start` and `end` values. Suggestions are sorted by start time, with kinds `transcriptGap` or `filler` (the latter includes text). At most 1000 suggestions are returned; check `total` and `truncated` before treating the report as complete. Transcript gaps are not verified silence: listen for dialogue, music and ambient sound before applying any cuts.
 
 ## Speech recognition
 
