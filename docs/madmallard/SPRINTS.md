@@ -1,6 +1,6 @@
 # Sprints
 
-Reviewed 2026-12-14. Target 1–3 working days per small feature slice, not a delivery guarantee. Start the next ready slice after verification; maintenance proceeds in parallel. P0 safety and broken builds preempt feature work. Each slice needs an independently reviewable PR.
+Reviewed 2026-12-14. Target rapid 1–3 working day Sprints containing multiple related feature slices, not a delivery guarantee. Start the next ready slice after verification; maintenance proceeds in parallel. P0 safety and broken builds preempt feature work. Each slice needs an independently reviewable PR.
 
 | Sprint | Goal | Status | Acceptance gate |
 |---|---|---|---|
@@ -21,3 +21,12 @@ Reviewed 2026-12-14. Target 1–3 working days per small feature slice, not a de
 ## Definition of done
 
 Acceptance criteria demonstrably met; relevant tests, formatting, clippy and platform checks recorded; docs updated; PR reviewed and merged under branch protections. Installed is a separate status requiring exact SHA and bundle verification. Draft or untested code is not done. Record deviations and blockers; never count a plan as delivery.
+
+## Accelerated creator delivery
+
+- Sprint A — Editing acceleration: contextual transcript review, seek and selection, safe undoable edits, repeated-take review, B-roll candidates and dialogue/audio review.
+- Sprint B — Episode finishing: branding presets, logo replacement and preview, audio leveling and ducking, caption styling, unified export preflight and metadata.
+- Sprint C — Repurpose and publish: independent vertical sequence copies, highlight candidates, manual framing and safe zones, caption and export presets for YouTube long-form/Shorts, TikTok, Instagram and Facebook.
+- Sprint D — Production hardening: representative long-form and short-form pilot, batch export, workflow timing, regression fixes and release qualification.
+
+Run maintenance and feature slices in independent worktrees. Start the next ready slice without waiting for the entire Sprint to merge. Keep individual PRs reviewable and retain all safety gates. No paid service or automatic publication is implied.
