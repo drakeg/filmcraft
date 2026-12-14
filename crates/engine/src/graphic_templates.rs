@@ -233,7 +233,9 @@ fn list_templates(s: &mut Session, p: &Value) -> Result<Value> {
 /// Value of a control on a placed graphic, as JSON.
 fn control_value(it: &TrackItem, c: &TemplateControl, mt: Tick) -> Value {
     if c.kind == ControlKind::Asset && c.layer == 0 && c.param == "asset" {
-        return it.graphic.as_ref()
+        return it
+            .graphic
+            .as_ref()
             .and_then(|m| m.template.as_ref())
             .and_then(|t| t.resources.images.iter().find(|image| image.id == c.id))
             .map(|image| json!({"file": image.file, "mime": image.mime, "data": image.data}))
@@ -304,8 +306,12 @@ fn set_controls(s: &mut Session, clip: ClipId, values: &serde_json::Map<String, 
             let data = data.to_string();
             s.edit_sequence("Change Template Asset", move |q, _, _| {
                 let (_, item) = q.find_item_mut(clip).ok_or(filmcraft_edit::EditError::NoItem(clip))?;
-                let Some(meta) = item.graphic.as_mut() else { return Err(filmcraft_edit::EditError::NoItem(clip)); };
-                let Some(template) = meta.template.as_mut() else { return Err(filmcraft_edit::EditError::NoItem(clip)); };
+                let Some(meta) = item.graphic.as_mut() else {
+                    return Err(filmcraft_edit::EditError::NoItem(clip));
+                };
+                let Some(template) = meta.template.as_mut() else {
+                    return Err(filmcraft_edit::EditError::NoItem(clip));
+                };
                 let image = template.resources.images.iter_mut().find(|image| image.id == id).ok_or(filmcraft_edit::EditError::NoItem(clip))?;
                 image.file = file;
                 image.mime = mime;

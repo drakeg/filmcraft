@@ -744,9 +744,18 @@ pub fn item_layer_specs(item: &TrackItem, mt: Tick, canvas: (u32, u32)) -> Vec<(
     {
         for spec in &mut specs {
             if let LayerContent::Image(image) = &mut spec.content {
-                let id = item.effects.iter().find(|e| e.layer.as_ref().is_some_and(|l| l.uid == spec.uid)).and_then(|e| e.params.get("asset")).and_then(|p| match &p.value { filmcraft_project::ParamValue::Text(s) => Some(s.as_str()), _ => None }).unwrap_or_default();
-                if let Some(resource) = link.images.iter().find(|r| r.id == id)
-                && let Some(data) = filmcraft_project::gtemplate::base64_decode(&resource.data)
+                let id = item
+                    .effects
+                    .iter()
+                    .find(|e| e.layer.as_ref().is_some_and(|l| l.uid == spec.uid))
+                    .and_then(|e| e.params.get("asset"))
+                    .and_then(|p| match &p.value {
+                        filmcraft_project::ParamValue::Text(s) => Some(s.as_str()),
+                        _ => None,
+                    })
+                    .unwrap_or_default();
+                if let Some(resource) = link.resources.images.iter().find(|r| r.id == id)
+                    && let Some(data) = filmcraft_project::gtemplate::base64_decode(&resource.data)
                 {
                     image.data = data;
                     image.mime = resource.mime.clone();

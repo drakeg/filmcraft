@@ -25,6 +25,10 @@ jobs:
       craft-fonts-ref: b076417b5880bd4154bd22f00695b1d28c6bea83
       timeout-minutes: 120
       linux-env: FILMCRAFT_REQUIRE_GPU=1
+      # Keep workspace crate libraries and test executables in the rolling gate cache. The
+      # existing gate command and full test suite remain unchanged; this only avoids recompiling
+      # unchanged workspace crates on subsequent runs.
+      cache-workspace-crates: true
       packages: >-
         pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxcb1-dev libxcursor-dev
         libxrandr-dev libxi-dev libfontconfig1-dev libfreetype-dev mesa-vulkan-drivers

@@ -9,7 +9,8 @@ P0 urgent stability, P1 current creator value, P2 next workflow, P3 discovery. E
 | MM-REL-1 | P0 | M | Ongoing | Validated stable only, safe exclusion of running app, signed verified bundle, backup/rollback, no project mutation. |
 | MM-QA-1 | P0 | M | Ready | Regression matrix: Finder open/dirty cancel, audio playback recovery, consent, updater protection, silence preview/ripple/undo, publishing exports. |
 | MM-QA-2 | P1 | M | Ready | Measure CI durations and bottlenecks; optimize without dropping required tests; separate CI PR. |
-| MM-EDIT-1 | P1 | S | Draft PR #9 | Read-only transcript gap/filler suggestions, parameter validation, explicit gap-not-silence warning, tests. |
+| MM-EDIT-1 | P1 | S | Merged PR #9 | Read-only transcript gap/filler suggestions, parameter validation, explicit gap-not-silence warning, tests. |
+| MM-EDIT-1A | P0 | S | In review | Prevent false pause candidates across nested speech; regression coverage and preserved frame padding. |
 | MM-EDIT-2 | P1 | M | Ready after EDIT-1 | Review panel with timestamp, context, seek, accept/reject, stale-result guard and undoable selected edits. |
 | MM-EDIT-3 | P1 | M | Ready | Flag repeated phrases/takes without conflating intentional repetition; preserve surrounding context. |
 | MM-EDIT-4 | P1 | M | Ready | Suggest B-roll opportunities from transcript and available media; no fabricated asset availability or auto-cut. |

@@ -419,7 +419,7 @@ pub fn eval_layer(e: &EffectInstance, t: Tick, frame: (u32, u32)) -> Option<Laye
         let style = StrokeStyle { enabled: bb(e, on, t), color: cc(e, c, t), width: ff(e, w, t).clamp(0.0, 1000.0), kind: ch(e, k, t) };
         let runs: Vec<_> = match &content {
             LayerContent::Text(text) => text.runs.iter().map(|(_, s)| style.with_char_style(s, on == "stroke2")).collect(),
-            LayerContent::Shape(_) => Vec::new(),
+            LayerContent::Shape(_) | LayerContent::Image(_) => Vec::new(),
         };
         if style.active() || runs.iter().any(StrokeStyle::active) {
             strokes.push(Stroke { style, runs });

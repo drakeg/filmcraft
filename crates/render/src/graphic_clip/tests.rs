@@ -9,9 +9,7 @@ fn set(e: &mut EffectInstance, k: &str, v: ParamValue) {
 
 fn png_pixel(rgba: [u8; 4]) -> Vec<u8> {
     let mut bytes = Vec::new();
-    image::codecs::png::PngEncoder::new(&mut bytes)
-        .write_image(&rgba, 1, 1, image::ExtendedColorType::Rgba8)
-        .unwrap();
+    image::codecs::png::PngEncoder::new(&mut bytes).write_image(&rgba, 1, 1, image::ExtendedColorType::Rgba8).unwrap();
     bytes
 }
 
@@ -29,10 +27,7 @@ fn graphic_item(layers: Vec<EffectInstance>) -> TrackItem {
 
 #[test]
 fn image_layer_replacement_changes_rendered_pixels() {
-    let template = filmcraft_project::gtemplate::builtin_templates()
-        .into_iter()
-        .find(|t| t.id == "builtin:brand-lower-third")
-        .unwrap();
+    let template = filmcraft_project::gtemplate::builtin_templates().into_iter().find(|t| t.id == "builtin:brand-lower-third").unwrap();
     let (layers, _) = template.instantiate((1920, 1080));
     let image_layer = layers.iter().find(|layer| layer.effect == filmcraft_project::graphic::IMAGE_LAYER).unwrap();
     let mut red = eval_layer(image_layer, Tick::ZERO, (1920, 1080)).unwrap();
@@ -51,10 +46,7 @@ fn image_layer_replacement_changes_rendered_pixels() {
 
 #[test]
 fn invalid_image_data_is_not_rendered() {
-    let template = filmcraft_project::gtemplate::builtin_templates()
-        .into_iter()
-        .find(|t| t.id == "builtin:brand-lower-third")
-        .unwrap();
+    let template = filmcraft_project::gtemplate::builtin_templates().into_iter().find(|t| t.id == "builtin:brand-lower-third").unwrap();
     let (layers, _) = template.instantiate((1920, 1080));
     let image_layer = layers.iter().find(|layer| layer.effect == filmcraft_project::graphic::IMAGE_LAYER).unwrap();
     let mut spec = eval_layer(image_layer, Tick::ZERO, (1920, 1080)).unwrap();

@@ -458,12 +458,65 @@ fn review_edits(s: &mut Session, p: &Value) -> Result<Value> {
             suggestions.push(json!({"kind":"filler","start":r.start.0,"end":r.end().0,"text":text}));
         }
     }
+    let repeated = tx::find_repeated_phrases(&words, 2, 8, Tick::from_seconds_f64(3.0));
+    for hit in repeated {
+        let context_start = hit.first.start.saturating_sub(1);
+        let context_end = (hit.second.end + 1).min(words.len());
+        suggestions.push(json!({
+            "kind": "repeatedPhrase",
+            "text": hit.phrase,
+            "start": words[hit.first.start].start.0,
+            "end": words[hit.second.end - 1].end.0,
+            "occurrences": [
+                {"from": hit.first.start, "to": hit.first.end - 1, "start": words[hit.first.start].start.0, "end": words[hit.first.end - 1].end.0},
+                {"from": hit.second.start, "to": hit.second.end - 1, "start": words[hit.second.start].start.0, "end": words[hit.second.end - 1].end.0}
+            ],
+            "context": {"from": context_start, "to": context_end - 1}
+        }));
+    }
     suggestions.sort_by_key(|v| v["start"].as_i64().unwrap_or_default());
     let total = suggestions.len();
     suggestions.truncate(1000);
     Ok(
         json!({"schemaVersion":1,"timeBasis":"sequenceElapsed","ticksPerSecond":TICKS_PER_SECOND,"reviewOnly":true,"warning":"Transcript gaps are not verified silence; review speech, music and ambient sound before editing.","total":total,"truncated":total>suggestions.len(),"suggestions":suggestions}),
     )
+}
+
+/// Suggest transcript locations and an inventory of potentially usable video assets.
+/// Neither a keyword nor an inventory entry establishes visual relevance or decodability.
+fn suggest_broll(s: &mut Session, _: &Value) -> Result<Value> {
+    const CUES: &[&str] = &["city", "building", "car", "food", "landscape", "mountain", "ocean", "product", "screen", "street", "travel", "work"];
+    const LIMIT: usize = 1000;
+    const MEDIA_LIMIT: usize = 100;
+    let words = sequence_words(s);
+    let mut available: Vec<_> = s
+        .project
+        .items
+        .values()
+        .filter(|item| item.as_media().is_some_and(|media| media.info.has_video() && !media.offline && s.media.offline_status(item.id).is_none()))
+        .collect();
+    available.sort_by_key(|item| item.id.0);
+    let media_total = available.len();
+    let available: Vec<_> = available.into_iter().take(MEDIA_LIMIT).map(|item| json!({"item": item.id.0, "name": item.name})).collect();
+    let mut suggestions = Vec::new();
+    let mut total = 0;
+    for (index, word) in words.iter().enumerate() {
+        let cue = word.text.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+        if CUES.contains(&cue.as_str()) && word.end > word.start && !available.is_empty() {
+            total += 1;
+            if suggestions.len() < LIMIT {
+                suggestions.push(json!({
+                    "kind": "brollOpportunity", "cue": word.text, "from": index, "to": index,
+                    "start": word.start.0, "end": word.end.0,
+                }));
+            }
+        }
+    }
+    Ok(json!({"schemaVersion": 1, "timeBasis": "sequenceElapsed", "ticksPerSecond": TICKS_PER_SECOND,
+        "reviewOnly": true, "autoCut": false, "suggestions": suggestions, "total": total,
+        "truncated": total > suggestions.len(), "availableMedia": available, "mediaTotal": media_total,
+        "mediaTruncated": media_total > available.len(),
+        "warning": "Keyword cues only; inventory media are not relevance-matched or verified playable. Review actual footage before placement."}))
 }
 
 fn remove_pauses(s: &mut Session, p: &Value) -> Result<Value> {
@@ -584,6 +637,7 @@ pub fn commands() -> Vec<CommandSpec> {
             false,
         ),
         spec("transcript.reviewEdits", "Review Editing Suggestions", &[], r#"{"minSeconds":f?,"keepSeconds":f?}"#, has_transcript, review_edits, false),
+        spec("transcript.suggestBroll", "Suggest B-roll Opportunities", &[], "{}", has_transcript, suggest_broll, false),
         spec("transcript.search", "Search Transcript", &[], r#"{"query":str}"#, always, search, false),
         spec("transcript.models", "List Speech Models", &[], "{}", always, models, false),
         spec("transcript.downloadModel", "Download Speech Model", &[], r#"{"model":"whisper-base"?}"#, can_download, download_model, true),

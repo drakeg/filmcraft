@@ -73,6 +73,35 @@ fn generate_inspect_search_and_rename() {
 }
 
 #[test]
+fn suggest_broll_is_read_only_and_reports_only_available_media() {
+    let (mut s, item, _) = session();
+    let sin = s.active_sequence().unwrap().audio_tracks[0].items[0].source_in;
+    let mut t = Transcript { language: "en".into(), ..Default::default() };
+    t.words.push(Word::new("travel", sin + Tick::from_seconds_f64(0.2), sin + Tick::from_seconds_f64(0.5)));
+    t.words.push(Word::new("hello", sin + Tick::from_seconds_f64(0.6), sin + Tick::from_seconds_f64(0.9)));
+    s.execute("transcript.set", json!({"item":item.0,"transcript":t})).unwrap();
+    let before = s.project.clone();
+    let undo = s.history.undo.len();
+    let playhead = s.playhead();
+    let r = s.execute("transcript.suggestBroll", json!({})).unwrap();
+    assert_eq!(r["reviewOnly"], true);
+    assert_eq!(r["autoCut"], false);
+    let inventory = r["availableMedia"].as_array().unwrap();
+    assert!(!inventory.is_empty());
+    let suggestions = r["suggestions"].as_array().unwrap();
+    assert_eq!(suggestions.len(), 1);
+    assert_eq!(suggestions[0]["cue"], "travel");
+    assert!(suggestions[0].get("availableMedia").is_none(), "do not replicate or imply matched inventory");
+    for m in inventory {
+        let id = ItemId(m["item"].as_u64().unwrap());
+        let media = s.project.items[&id].as_media().unwrap();
+        assert!(media.info.has_video() && !media.offline);
+    }
+    assert_eq!(*s.project, *before);
+    assert_eq!(s.history.undo.len(), undo);
+    assert_eq!(s.playhead(), playhead);
+}
+#[test]
 fn select_extract_and_lift_by_words() {
     let (mut s, item, _) = session();
     s.execute("transcript.generate", json!({"items": [item.0]})).unwrap();
@@ -221,4 +250,26 @@ fn review_edits_is_nondestructive_and_validates_parameters() {
     assert_eq!(*s.project, *before);
     assert_eq!(s.history.undo.len(), undo);
     assert_eq!(s.playhead(), playhead);
+}
+
+#[test]
+fn review_edits_flags_repeated_phrases_with_context_without_mutating() {
+    let (mut s, item, _) = session();
+    let sin = s.active_sequence().unwrap().audio_tracks[0].items[0].source_in;
+    let mut t = Transcript { language: "en".into(), ..Default::default() };
+    for (text, a, b) in [("Before", 0.1, 0.3), ("we", 0.4, 0.6), ("ship", 0.7, 1.0), ("we", 1.4, 1.6), ("ship", 1.7, 2.0), ("After", 2.1, 2.3)] {
+        let mut w = Word::new(text, sin + Tick::from_seconds_f64(a), sin + Tick::from_seconds_f64(b));
+        w.speaker = Some(0);
+        t.words.push(w);
+    }
+    t.normalize();
+    s.execute("transcript.set", json!({"item":item.0,"transcript":t})).unwrap();
+    let before = s.project.clone();
+    let r = s.execute("transcript.reviewEdits", json!({})).unwrap();
+    let hit = r["suggestions"].as_array().unwrap().iter().find(|v| v["kind"] == "repeatedPhrase").expect("repeated phrase");
+    assert_eq!(hit["text"], "we ship");
+    assert_eq!(hit["occurrences"].as_array().unwrap().len(), 2);
+    assert_eq!(hit["context"]["from"], 0);
+    assert_eq!(hit["context"]["to"], 5);
+    assert_eq!(*s.project, *before);
 }
