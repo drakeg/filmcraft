@@ -22,9 +22,9 @@ filmcraft-text = { workspace = true }
 rayon = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+image = { version = "0.25", default-features = false, features = ["png"] }
 
 [dev-dependencies]
-image = { version = "0.25", default-features = false, features = ["png"] }
 
 # Thread CPU clock for load-robust performance tests.
 [target.'cfg(unix)'.dev-dependencies]

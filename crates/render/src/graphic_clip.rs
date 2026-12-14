@@ -134,6 +134,7 @@ pub fn layer_local_bounds(spec: &LayerSpec) -> [f32; 4] {
             Some(b) => [b.0, b.1, b.2, b.3],
             None => [0.0; 4],
         },
+        LayerContent::Image(i) => [-i.size.0 / 2.0, -i.size.1 / 2.0, i.size.0 / 2.0, i.size.1 / 2.0],
     }
 }
 
@@ -425,7 +426,7 @@ pub fn raster_layer(spec: &LayerSpec, m: &Xform, cw: usize, ch: usize) -> Option
             }
             Some(l)
         }
-        LayerContent::Shape(_) => None,
+        LayerContent::Shape(_) | LayerContent::Image(_) => None,
     };
     let lb = match &text {
         Some(l) => l.bounds,
@@ -492,6 +493,25 @@ pub fn raster_layer(spec: &LayerSpec, m: &Xform, cw: usize, ch: usize) -> Option
         (bm, c)
     });
     let mut px = vec![0.0f32; w * h * 4];
+    if let LayerContent::Image(image) = &spec.content {
+        let decoded = decode_image(image)?;
+        let Some(inv) = invert_xform(m) else { return None };
+        for y in 0..h {
+            for x in 0..w {
+                let (lx, ly) = apply(&inv, x as f32 + x0 as f32 + 0.5, y as f32 + y0 as f32 + 0.5);
+                let u = (lx - lb[0]) / (lb[2] - lb[0]) * decoded.w as f32;
+                let v = (ly - lb[1]) / (lb[3] - lb[1]) * decoded.h as f32;
+                let c = decoded.sample_bilinear(u, v);
+                let i = (y * w + x) * 4;
+                px[i..i + 4].copy_from_slice(&c);
+            }
+        }
+        let op = spec.transform.opacity;
+        if op < 1.0 {
+            px.iter_mut().for_each(|v| *v *= op);
+        }
+        return Some(LayerRaster { x: x0, y: y0, img: Image { w, h, px } });
+    }
     if let Some(sh) = &ap.shadow {
         let mut u = if ap.fill.is_some() { cover.clone() } else { Mask::new(w, h) };
         for stroke in &strokes {
@@ -549,6 +569,23 @@ pub fn raster_layer(spec: &LayerSpec, m: &Xform, cw: usize, ch: usize) -> Option
         px.iter_mut().for_each(|v| *v *= op);
     }
     Some(LayerRaster { x: x0, y: y0, img: Image { w, h, px } })
+}
+
+fn decode_image(image: &filmcraft_project::graphic::ImageProps) -> Option<Image> {
+    if image.data.is_empty() || image.mime != "image/png" {
+        return None;
+    }
+    let rgba = image::load_from_memory_with_format(&image.data, image::ImageFormat::Png).ok()?.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    let mut out = Image::new(w as usize, h as usize);
+    for (dst, src) in out.px.chunks_exact_mut(4).zip(rgba.as_raw().chunks_exact(4)) {
+        let a = f32::from(src[3]) / 255.0;
+        dst[0] = filmcraft_color::srgb_to_linear(f32::from(src[0]) / 255.0) * a;
+        dst[1] = filmcraft_color::srgb_to_linear(f32::from(src[1]) / 255.0) * a;
+        dst[2] = filmcraft_color::srgb_to_linear(f32::from(src[2]) / 255.0) * a;
+        dst[3] = a;
+    }
+    (out.w > 0 && out.h > 0).then_some(out)
 }
 
 type Cache = Mutex<HashMap<u64, (u64, Option<Arc<LayerRaster>>)>>;
@@ -700,6 +737,30 @@ pub fn item_layer_specs(item: &TrackItem, mt: Tick, canvas: (u32, u32)) -> Vec<(
         {
             idx.push(i);
             specs.push(s);
+        }
+    }
+    if let Some(meta) = item.graphic.as_deref()
+        && let Some(link) = meta.template.as_ref()
+    {
+        for spec in &mut specs {
+            if let LayerContent::Image(image) = &mut spec.content {
+                let id = item
+                    .effects
+                    .iter()
+                    .find(|e| e.layer.as_ref().is_some_and(|l| l.uid == spec.uid))
+                    .and_then(|e| e.params.get("asset"))
+                    .and_then(|p| match &p.value {
+                        filmcraft_project::ParamValue::Text(s) => Some(s.as_str()),
+                        _ => None,
+                    })
+                    .unwrap_or_default();
+                if let Some(resource) = link.resources.images.iter().find(|r| r.id == id)
+                    && let Some(data) = filmcraft_project::gtemplate::base64_decode(&resource.data)
+                {
+                    image.data = data;
+                    image.mime = resource.mime.clone();
+                }
+            }
         }
     }
     apply_pins(&mut specs, canvas);
