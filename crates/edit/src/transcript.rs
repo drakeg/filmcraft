@@ -219,14 +219,19 @@ pub fn media_word_range(t: &Transcript, a: usize, b: usize, rate: FrameRate) -> 
     Some(TimeRange::from_bounds(s, e2))
 }
 
-/// Pauses between consecutive words of at least `min`, as the ranges to remove: each keeps `keep`
+/// Pauses between covered speech intervals of at least `min`, as the ranges to remove: each keeps `keep`
 /// of silence next to both words and is snapped inward to frames (pauses shorter than one frame
 /// after that are skipped).
 pub fn find_pauses(words: &[SeqWord], min: Tick, keep: Tick, rate: FrameRate) -> Vec<TimeRange> {
     let mut out = Vec::new();
-    for p in words.windows(2) {
-        let (a, b) = (p[0].end, p[1].start);
-        if b - a < min || b <= a {
+    let Some(first) = words.first() else { return out };
+    // Words are ordered by start, not end. Nested speech must not expose a
+    // false pause while an earlier, longer word is still active.
+    let mut covered_end = first.end;
+    for word in &words[1..] {
+        let (a, b) = (covered_end, word.start);
+        covered_end = covered_end.max(word.end);
+        if b <= a || b - a < min {
             continue;
         }
         let s = a + keep;
@@ -267,6 +272,48 @@ pub fn find_fillers(words: &[SeqWord], fillers: &[String]) -> Vec<std::ops::Rang
                 i += p.len();
             }
             None => i += 1,
+        }
+    }
+    out
+}
+
+/// A repeated phrase candidate: the same multi-word phrase is spoken twice by the same speaker
+/// close together. The two occurrences remain separate so review tools can preserve the words
+/// around the repetition instead of treating the whole passage as one removable range.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RepeatedPhrase {
+    pub phrase: String,
+    pub first: std::ops::Range<usize>,
+    pub second: std::ops::Range<usize>,
+}
+
+/// Find possible repeated takes within a clip; matching text does not establish intent. Single-word repetitions are excluded
+/// because they commonly carry emphasis ("yes, yes") or natural disfluency. A pause between the
+/// phrases is required, while a long pause or speaker change keeps intentional dialogue separate.
+pub fn find_repeated_phrases(words: &[SeqWord], min_words: usize, max_words: usize, max_gap: Tick) -> Vec<RepeatedPhrase> {
+    let min_words = min_words.max(2);
+    let max_words = max_words.max(min_words);
+    let norm: Vec<String> = words.iter().map(SeqWord::normalized).collect();
+    let mut out = Vec::new();
+    for a in 0..norm.len() {
+        let longest = max_words.min((norm.len() - a) / 2);
+        for len in (min_words..=longest).rev() {
+            let b = a + len;
+            let Some(second) = words.get(b..b + len) else { continue };
+            if words[a..b].iter().chain(second).any(|w| w.speaker != words[a].speaker || w.clip != words[a].clip) {
+                continue;
+            }
+            if norm[a..b].iter().any(String::is_empty) || norm[a..b] != norm[b..b + len] || words[b].start - words[a + len - 1].end > max_gap {
+                continue;
+            }
+            // A real repeated take has a discernible boundary; adjacent duplicate words are
+            // intentional emphasis/disfluency rather than an editing candidate.
+            if words[b].start <= words[a..b].iter().map(|w| w.end).max().unwrap_or(words[a].end) {
+                continue;
+            }
+            let phrase = words[a..b].iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" ");
+            out.push(RepeatedPhrase { phrase, first: a..b, second: b..b + len });
+            break; // report the longest phrase at this start
         }
     }
     out
