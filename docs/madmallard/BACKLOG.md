@@ -1,6 +1,6 @@
 # Prioritized backlog
 
-P0 urgent stability, P1 current creator value, P2 next workflow, P3 discovery. Estimates are relative: S small, M medium, L split before implementation. Status snapshot 2026-12-11; check live Git and PR state before claiming work.
+P0 urgent stability, P1 current creator value, P2 next workflow, P3 discovery. Estimates are relative: S small, M medium, L split before implementation. Status snapshot 2026-12-14; check live Git and PR state before claiming work.
 
 | ID | Priority | Size | State | Acceptance criteria |
 |---|---|---|---|---|
@@ -10,12 +10,12 @@ P0 urgent stability, P1 current creator value, P2 next workflow, P3 discovery. E
 | MM-QA-1 | P0 | M | Ready | Regression matrix: Finder open/dirty cancel, audio playback recovery, consent, updater protection, silence preview/ripple/undo, publishing exports. |
 | MM-QA-2 | P1 | M | Ready | Measure CI durations and bottlenecks; optimize without dropping required tests; separate CI PR. |
 | MM-EDIT-1 | P1 | S | Merged PR #9 | Read-only transcript gap/filler suggestions, parameter validation, explicit gap-not-silence warning, tests. |
-| MM-EDIT-1A | P0 | S | In review | Prevent false pause candidates across nested speech; regression coverage and preserved frame padding. |
+| MM-EDIT-1A | P0 | S | Merged PR #17 | Prevent false pause candidates across nested speech; regression coverage and preserved frame padding. |
 | MM-EDIT-2 | P1 | M | Ready after EDIT-1 | Review panel with timestamp, context, seek, accept/reject, stale-result guard and undoable selected edits. |
-| MM-EDIT-3 | P1 | M | Ready | Flag repeated phrases/takes without conflating intentional repetition; preserve surrounding context. |
+| MM-EDIT-3 | P1 | M | Merged PR #14 | Flag repeated phrases/takes without conflating intentional repetition; preserve surrounding context. |
 | MM-EDIT-4 | P1 | M | Ready | Suggest B-roll opportunities from transcript and available media; no fabricated asset availability or auto-cut. |
-| MM-BRAND-1 | P1 | M | Ready | Reusable intro/outro, logo and lower thirds; replaceable assets, preview and project-local presets. |
-| MM-AUDIO-1 | P1 | M | Ready | Review dialogue levels, noise, music ducking and channel balance; reuse upstream audio tooling; no destructive default. |
+| MM-BRAND-1 | P1 | M | Templates merged PR #18; UI/preset QA pending | Reusable intro/outro, logo and lower thirds; replaceable assets, preview and project-local presets. |
+| MM-AUDIO-1 | P1 | M | Review merged PR #16; implementation pending | Review dialogue levels, noise, music ducking and channel balance; reuse upstream audio tooling; no destructive default. |
 | MM-PUB-5 | P1 | M | Ready | Unified publishing export with existing commands; preflight, explicit destinations, error reporting, no uploads. |
 | MM-PUB-6 | P2 | M | Planned | Reusable channel profiles, captions and thumbnail variants; preserve originals. |
 | MM-SHORT-1 | P2 | M | Planned | Isolated vertical sequence copy and manual framing; source remains unchanged. |
