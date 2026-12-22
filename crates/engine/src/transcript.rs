@@ -482,6 +482,54 @@ fn review_edits(s: &mut Session, p: &Value) -> Result<Value> {
     )
 }
 
+/// Suggest existing picture media whose stored name overlaps a transcript cue. This is
+/// intentionally conservative: it does not inspect the filesystem, invent assets, or edit the
+/// sequence. A media item is only reported when it is present in the project and its name shares
+/// a meaningful token with a transcript word.
+fn suggest_broll(s: &mut Session, _: &Value) -> Result<Value> {
+    const CMD: &str = "transcript.suggestBroll";
+    let words = sequence_words(s);
+    if words.is_empty() {
+        return Err(bad(CMD, "the sequence has no transcript (Transcribe first)"));
+    }
+
+    let ignored = ["about", "after", "again", "also", "from", "have", "into", "just", "that", "there", "they", "this", "with", "your"];
+    let token = |text: &str| -> Vec<String> {
+        text.split(|c: char| !c.is_ascii_alphanumeric())
+            .map(str::to_ascii_lowercase)
+            .filter(|t| t.len() >= 3 && !ignored.contains(&t.as_str()))
+            .collect()
+    };
+    let mut suggestions = Vec::new();
+    for (item, project_item) in &s.project.items {
+        let Some(media) = project_item.as_media() else { continue };
+        if !media.info.has_video() { continue }
+        let label = match &media.media {
+            filmcraft_project::MediaRef::File { path } => std::path::Path::new(path)
+                .file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.clone()),
+            filmcraft_project::MediaRef::Generator(generator) => format!("{generator:?}"),
+        };
+        let asset_tokens = token(&label);
+        if asset_tokens.is_empty() { continue }
+        for (index, word) in words.iter().enumerate() {
+            let cue_tokens = token(&word.text);
+            let Some(cue) = cue_tokens.iter().find(|cue| asset_tokens.iter().any(|asset| asset == *cue)) else { continue };
+            suggestions.push(json!({
+                "kind": "broll",
+                "asset": {"item": item.0, "name": label, "available": true},
+                "cue": {"word": word.text, "token": cue, "from": index, "start": word.start.0, "end": word.end.0},
+                "reason": "The transcript cue overlaps the stored media name; review framing and rights before use.",
+            }));
+        }
+    }
+    suggestions.sort_by_key(|v| (v["cue"]["start"].as_i64().unwrap_or_default(), v["asset"]["item"].as_u64().unwrap_or_default()));
+    let total = suggestions.len();
+    suggestions.truncate(1000);
+    Ok(json!({"schemaVersion": 1, "timeBasis": "sequenceElapsed", "ticksPerSecond": TICKS_PER_SECOND,
+        "reviewOnly": true, "warning": "Suggestions name project media only; no media was fetched and no edit was applied.",
+        "total": total, "truncated": total > suggestions.len(), "suggestions": suggestions}))
+}
+
 /// Suggest available project media for transcript words that commonly benefit from supporting
 /// visuals. This is deliberately review-only: it never creates or places a clip.
 fn suggest_broll(s: &mut Session, _: &Value) -> Result<Value> {
@@ -634,6 +682,7 @@ pub fn commands() -> Vec<CommandSpec> {
             false,
         ),
         spec("transcript.reviewEdits", "Review Editing Suggestions", &[], r#"{"minSeconds":f?,"keepSeconds":f?}"#, has_transcript, review_edits, false),
+        spec("transcript.suggestBroll", "Suggest B-roll Opportunities", &[], "{}", has_transcript, suggest_broll, false),
         spec("transcript.suggestBroll", "Suggest B-roll Opportunities", &[], "{}", has_transcript, suggest_broll, false),
         spec("transcript.search", "Search Transcript", &[], r#"{"query":str}"#, always, search, false),
         spec("transcript.models", "List Speech Models", &[], "{}", always, models, false),
