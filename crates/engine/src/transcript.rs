@@ -1566,6 +1566,7 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         spec("transcript.reviewEdits", "Review Editing Suggestions", &[], r#"{"minSeconds":f?,"keepSeconds":f?}"#, has_transcript, review_edits, false),
         spec("transcript.suggestBroll", "Suggest B-roll Opportunities", &[], "{}", has_transcript, suggest_broll, false),
+        spec("transcript.suggestBroll", "Suggest B-roll Opportunities", &[], "{}", has_transcript, suggest_broll, false),
         spec("transcript.search", "Search Transcript", &[], r#"{"query":str}"#, always, search, false),
         spec("transcript.models", "List Speech Models", &[], "{}", always, models, false),
         spec("transcript.downloadModel", "Download Speech Model", &[], r#"{"model":"whisper-base"?,"wait":bool=true}"#, can_download, download_model, false),

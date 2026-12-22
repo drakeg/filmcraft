@@ -674,6 +674,19 @@ fn review_edits_is_nondestructive_and_validates_parameters() {
 }
 
 #[test]
+fn broll_suggestions_are_read_only_and_report_only_project_media() {
+    let (mut s, item, _) = session();
+    s.execute("transcript.generate", json!({"items":[item.0]})).unwrap();
+    let before = s.project.clone();
+    let undo = s.history.undo.len();
+    let result = s.execute("transcript.suggestBroll", json!({})).unwrap();
+    assert_eq!(result["reviewOnly"], true);
+    assert_eq!(result["suggestions"].as_array().unwrap().len(), 0, "demo media has no transcript-name overlap");
+    assert_eq!(*s.project, *before);
+    assert_eq!(s.history.undo.len(), undo);
+}
+
+#[test]
 fn review_edits_flags_repeated_phrases_with_context_without_mutating() {
     let (mut s, item, _) = session();
     let sin = s.active_sequence().unwrap().audio_tracks[0].items[0].source_in;
