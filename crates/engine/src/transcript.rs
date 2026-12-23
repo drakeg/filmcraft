@@ -1207,6 +1207,33 @@ fn review_edits(s: &mut Session, p: &Value) -> Result<Value> {
     )
 }
 
+/// Apply one reviewed range only if it still exists at the requested location.
+/// The review panel uses this as its stale-result guard; the normal edit history makes it undoable.
+fn accept_reviewed_edit(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "transcript.acceptReviewedEdit";
+    let kind = str_p(p, "kind").ok_or_else(|| bad(CMD, "`kind` is required"))?;
+    if !matches!(kind, "transcriptGap" | "filler") {
+        return Err(bad(CMD, "only gap and filler suggestions can be accepted"));
+    }
+    let start = u64_p(p, "start").ok_or_else(|| bad(CMD, "`start` is required"))?;
+    let end = u64_p(p, "end").ok_or_else(|| bad(CMD, "`end` is required"))?;
+    if end <= start {
+        return Err(bad(CMD, "`end` must be after `start`"));
+    }
+    let range = TimeRange::from_bounds(Tick(start as i64), Tick(end as i64));
+    let current = sequence_words(s);
+    let matches = if kind == "transcriptGap" {
+        tx::find_pauses(&current, Tick::from_seconds_f64(2.0), Tick::from_seconds_f64(0.25), s.sequence_rate()).into_iter().any(|r| r == range)
+    } else {
+        let fillers: Vec<String> = tx::DEFAULT_FILLERS.iter().map(|f| f.to_string()).collect();
+        tx::filler_ranges(&current, &tx::find_fillers(&current, &fillers), s.sequence_rate()).into_iter().any(|r| r == range)
+    };
+    if !matches {
+        return Err(EngineError::Other("suggestion is stale; review the current transcript again".into()));
+    }
+    remove_ranges(s, if kind == "filler" { "Accept Filler Suggestion" } else { "Accept Gap Suggestion" }, vec![range])
+}
+
 /// Suggest transcript locations and an inventory of potentially usable video assets.
 /// Neither a keyword nor an inventory entry establishes visual relevance or decodability.
 fn suggest_broll(s: &mut Session, _: &Value) -> Result<Value> {
@@ -1565,6 +1592,7 @@ pub fn commands() -> Vec<CommandSpec> {
             false,
         ),
         spec("transcript.reviewEdits", "Review Editing Suggestions", &[], r#"{"minSeconds":f?,"keepSeconds":f?}"#, has_transcript, review_edits, false),
+        spec("transcript.acceptReviewedEdit", "Accept Reviewed Edit", &[], r#"{"kind":"transcriptGap|filler","start":ticks,"end":ticks}"#, has_transcript, accept_reviewed_edit, true),
         spec("transcript.suggestBroll", "Suggest B-roll Opportunities", &[], "{}", has_transcript, suggest_broll, false),
         spec("transcript.search", "Search Transcript", &[], r#"{"query":str}"#, always, search, false),
         spec("transcript.models", "List Speech Models", &[], "{}", always, models, false),

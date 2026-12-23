@@ -694,3 +694,41 @@ fn review_edits_flags_repeated_phrases_with_context_without_mutating() {
     assert_eq!(hit["context"]["to"], 5);
     assert_eq!(*s.project, *before);
 }
+
+#[test]
+fn accepting_a_reviewed_edit_changes_the_sequence_and_is_undoable() {
+    let (mut s, item, _) = session();
+    s.execute("transcript.generate", json!({"items": [item.0]})).unwrap();
+    let before = s.active_sequence().unwrap().duration();
+    let suggestion = s
+        .execute("transcript.reviewEdits", json!({"minSeconds": 1.0}))
+        .unwrap()["suggestions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["kind"] == "filler")
+        .cloned()
+        .expect("filler suggestion");
+    s.execute("transcript.acceptReviewedEdit", suggestion).unwrap();
+    assert!(s.active_sequence().unwrap().duration() < before);
+    s.execute("edit.undo", json!({})).unwrap();
+    assert_eq!(s.active_sequence().unwrap().duration(), before);
+}
+
+#[test]
+fn accepting_a_reviewed_edit_rejects_a_stale_result() {
+    let (mut s, item, _) = session();
+    s.execute("transcript.generate", json!({"items": [item.0]})).unwrap();
+    let suggestion = s
+        .execute("transcript.reviewEdits", json!({"minSeconds": 1.0}))
+        .unwrap()["suggestions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["kind"] == "filler")
+        .cloned()
+        .expect("filler suggestion");
+    s.execute("transcript.acceptReviewedEdit", suggestion.clone()).unwrap();
+    let error = s.execute("transcript.acceptReviewedEdit", suggestion).unwrap_err();
+    assert!(error.to_string().contains("stale"), "{error}");
+}

@@ -29,6 +29,7 @@ pub(crate) fn selection(app: &mut FilmcraftApp) -> Option<(usize, usize)> {
     let now = (app.session.document_epoch, app.session.state.active_sequence);
     if app.ui.transcript_sel_of.is_some_and(|of| of != now) {
         app.ui.transcript_sel = None;
+        app.ui.transcript_review.clear();
     }
     app.ui.transcript_sel_of = Some(now);
     app.ui.transcript_sel
@@ -94,7 +95,33 @@ pub(super) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: egui::Rect) 
             })
             .collect();
             BarItems::new(items).show(ui);
+            if ui.button(tl!("Review edits")).clicked() {
+                match app.session.execute("transcript.reviewEdits", json!({})) {
+                    Ok(result) => app.ui.transcript_review = result["suggestions"].as_array().cloned().unwrap_or_default(),
+                    Err(error) => app.ui.transcript_review.clear(),
+                }
+            }
         });
+        if !app.ui.transcript_review.is_empty() {
+            ui.group(|ui| {
+                ui.label(tl!("Suggested edits — review each result before applying"));
+                let mut remove = None;
+                for (index, suggestion) in app.ui.transcript_review.iter().enumerate() {
+                    let kind = suggestion["kind"].as_str().unwrap_or("edit");
+                    let start = suggestion["start"].as_i64().unwrap_or_default();
+                    let end = suggestion["end"].as_i64().unwrap_or_default();
+                    ui.horizontal(|ui| {
+                        if ui.button(tl!("Seek")).clicked() { app.session.set_playhead(filmcraft_time::Tick(start)); }
+                        ui.label(format!("{kind}  {}–{}", start, end));
+                        if ui.button(tl!("Accept")).clicked() {
+                            if app.session.execute("transcript.acceptReviewedEdit", json!({"kind": kind, "start": start, "end": end})).is_ok() { remove = Some(index); }
+                        }
+                        if ui.button(tl!("Reject")).clicked() { remove = Some(index); }
+                    });
+                }
+                if let Some(index) = remove { app.ui.transcript_review.remove(index); }
+            });
+        }
         let highlights = app.transcript_cache.highlights(&app.ui.transcript_search);
         let current = filmcraft_edit::transcript::word_at(words, app.session.playhead());
         let rate = app.session.sequence_rate();
