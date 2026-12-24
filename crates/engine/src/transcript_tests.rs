@@ -700,9 +700,7 @@ fn accepting_a_reviewed_edit_changes_the_sequence_and_is_undoable() {
     let (mut s, item, _) = session();
     s.execute("transcript.generate", json!({"items": [item.0]})).unwrap();
     let before = s.active_sequence().unwrap().duration();
-    let suggestion = s
-        .execute("transcript.reviewEdits", json!({"minSeconds": 1.0}))
-        .unwrap()["suggestions"]
+    let suggestion = s.execute("transcript.reviewEdits", json!({"minSeconds": 1.0})).unwrap()["suggestions"]
         .as_array()
         .unwrap()
         .iter()
@@ -719,9 +717,7 @@ fn accepting_a_reviewed_edit_changes_the_sequence_and_is_undoable() {
 fn accepting_a_reviewed_edit_rejects_a_stale_result() {
     let (mut s, item, _) = session();
     s.execute("transcript.generate", json!({"items": [item.0]})).unwrap();
-    let suggestion = s
-        .execute("transcript.reviewEdits", json!({"minSeconds": 1.0}))
-        .unwrap()["suggestions"]
+    let suggestion = s.execute("transcript.reviewEdits", json!({"minSeconds": 1.0})).unwrap()["suggestions"]
         .as_array()
         .unwrap()
         .iter()

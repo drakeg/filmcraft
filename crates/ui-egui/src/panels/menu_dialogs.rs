@@ -117,8 +117,11 @@ pub fn route(app: &mut FilmcraftApp, ctx: &egui::Context, id: &str, params: &Val
     let form = HostedParamDialog::command(ctx, key, fields, move |fields| {
         let rows = params_for(cmd, &build_info, fields);
         let ready = cmd != "audio.removeSilence" || fields.bool("previewReady") == Some(true);
-        let dialog =
-            ParamDialog::command(key, title, rows).ok_label(ok.into()).ok_enabled(ready).values(Bind::bound(fields)).shaped(command_forms::width(command_forms::MENU_DIALOG));
+        let dialog = ParamDialog::command(key, title, rows)
+            .ok_label(ok.into())
+            .ok_enabled(ready)
+            .values(Bind::bound(fields))
+            .shaped(command_forms::width(command_forms::MENU_DIALOG));
         if cmd == "edit.find" { dialog.cancel_label(tl!("Done").into()) } else { dialog }
     });
     Some(command_forms::open(app, ctx, form, Box::new(MenuForm { command: cmd, carried: values, preview: Value::Null })))
@@ -506,7 +509,10 @@ impl FormOwner for MenuForm {
             self.preview = Value::Null;
             form.set_field("previewReady", FieldValue::Bool(false));
             match app.session.execute("audio.silencePreviewStart", silence_params(form.fields())) {
-                Ok(v) => { self.preview = v; form.set_notes(vec![tl!("Analyzing audio…").into()]); }
+                Ok(v) => {
+                    self.preview = v;
+                    form.set_notes(vec![tl!("Analyzing audio…").into()]);
+                }
                 Err(e) => form.set_notes(vec![e.to_string().into()]),
             }
         }
@@ -519,27 +525,44 @@ impl FormOwner for MenuForm {
                 Ok(v) => {
                     let count = v["removed"].as_u64().unwrap_or(0);
                     form.set_field("previewReady", FieldValue::Bool(count > 0));
-                    form.set_notes(vec![tlf!("{count} cuts, {seconds} seconds to remove", count = count, seconds = format!("{:.2}", v["seconds"].as_f64().unwrap_or(0.0))).into()]);
+                    form.set_notes(vec![
+                        tlf!("{count} cuts, {seconds} seconds to remove", count = count, seconds = format!("{:.2}", v["seconds"].as_f64().unwrap_or(0.0)))
+                            .into(),
+                    ]);
                     self.preview = v;
                 }
-                Err(e) => { self.preview = Value::Null; form.set_notes(vec![e.to_string().into()]); }
+                Err(e) => {
+                    self.preview = Value::Null;
+                    form.set_notes(vec![e.to_string().into()]);
+                }
             }
         }
         ActionDone::Stay
     }
     fn closed(&mut self, app: &mut FilmcraftApp, _ok: bool) {
-        if self.command == "audio.removeSilence" { let _ = app.session.execute("audio.silencePreviewCancel", json!({})); }
+        if self.command == "audio.removeSilence" {
+            let _ = app.session.execute("audio.silencePreviewCancel", json!({}));
+        }
     }
 
     fn accept(&mut self, app: &mut FilmcraftApp, ctx: &egui::Context, result: &ParamResult) -> Accepted {
         let fields = &result.fields;
         if self.command == "audio.removeSilence" {
-            if self.preview["removed"].as_u64().unwrap_or(0) == 0 { return Accepted::Refused(tl!("Preview cuts").into()); }
+            if self.preview["removed"].as_u64().unwrap_or(0) == 0 {
+                return Accepted::Refused(tl!("Preview cuts").into());
+            }
             let mut p = silence_params(fields);
             p["preview"] = json!(false);
             p["usePreview"] = json!(true);
             return match app.session.execute("audio.removeSilence", p) {
-                Ok(v) => { app.ui.status = tlf!("Removed {count} silence ranges ({seconds} seconds)", count = v["removed"].as_u64().unwrap_or(0), seconds = format!("{:.2}", v["seconds"].as_f64().unwrap_or(0.0))); Accepted::Close }
+                Ok(v) => {
+                    app.ui.status = tlf!(
+                        "Removed {count} silence ranges ({seconds} seconds)",
+                        count = v["removed"].as_u64().unwrap_or(0),
+                        seconds = format!("{:.2}", v["seconds"].as_f64().unwrap_or(0.0))
+                    );
+                    Accepted::Close
+                }
                 Err(e) => Accepted::Refused(e.to_string()),
             };
         }
