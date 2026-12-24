@@ -209,7 +209,7 @@ fn pauses_are_found_and_removed_in_one_pass() {
 
 #[test]
 fn nested_speech_does_not_create_a_false_pause() {
-    let mut words = sequence_words(&whole(), &transcripts());
+    let mut words = sequence_words(&whole(), &transcripts(), Some);
     words.truncate(4);
     for (word, (start, end)) in words.iter_mut().zip([(0.0, 10.0), (2.0, 3.0), (8.0, 9.0), (12.0, 13.0)]) {
         word.start = s(start);
@@ -226,7 +226,7 @@ fn nested_speech_does_not_create_a_false_pause() {
 
 #[test]
 fn pause_padding_is_preserved_at_fractional_frame_boundaries() {
-    let mut words = sequence_words(&whole(), &transcripts());
+    let mut words = sequence_words(&whole(), &transcripts(), Some);
     words.truncate(2);
     words[0].start = s(0.0);
     words[0].end = s(0.51);
@@ -399,7 +399,7 @@ fn a_long_repeated_prefix_does_not_make_search_quadratic() {
 
 #[test]
 fn repeated_phrase_requires_consistent_speaker_and_clip() {
-    let mut w = sequence_words(&whole(), &transcripts());
+    let mut w = sequence_words(&whole(), &transcripts(), Some);
     w.truncate(4);
     for (i, word) in w.iter_mut().enumerate() {
         word.text = ["we", "ship", "we", "ship"][i].into();

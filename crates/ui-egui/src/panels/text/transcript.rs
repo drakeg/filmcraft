@@ -119,8 +119,9 @@ pub(super) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: egui::Rect) 
                         }
                         ui.label(format!("{kind}  {}–{}", start, end));
                         if ui.button(tl!("Accept")).clicked() {
-                            if app.session.execute("transcript.acceptReviewedEdit", json!({"kind": kind, "start": start, "end": end})).is_ok() {
-                                remove = Some(index);
+                            match app.session.execute("transcript.acceptReviewedEdit", json!({"kind": kind, "start": start, "end": end})) {
+                                Ok(_) => remove = Some(index),
+                                Err(error) => app.ui.status = error.to_string(),
                             }
                         }
                         if ui.button(tl!("Reject")).clicked() {
