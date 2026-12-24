@@ -73,12 +73,15 @@ expect_fail 'backup refuses to overwrite an existing copy' 1 bash "$SCRIPT" back
 # Exclusion: a process running from inside the bundle blocks replacement; an idle bundle passes.
 check 'exclude-check passes when nothing runs from the bundle' bash "$SCRIPT" exclude-check "$APP"
 cp /bin/sleep "$APP/Contents/MacOS/sleeper"
+if [[ "$(uname -s)" == Darwin ]]; then codesign --force --sign - "$APP/Contents/MacOS/sleeper"; fi
 "$APP/Contents/MacOS/sleeper" 60 &
-PIDS+=("$!")
+helper_pid=$!
+PIDS+=("$helper_pid")
 sleep 0.3
+kill -0 "$helper_pid" || { echo "fixture helper failed to start" >&2; exit 1; }
 expect_fail 'exclude-check blocks while a helper runs from the bundle' 3 bash "$SCRIPT" exclude-check "$APP"
-kill "${PIDS[-1]}" 2>/dev/null || true
-wait "${PIDS[-1]}" 2>/dev/null || true
+kill "$helper_pid" 2>/dev/null || true
+wait "$helper_pid" 2>/dev/null || true
 rm -f "$APP/Contents/MacOS/sleeper"
 check 'exclude-check passes again after the helper exits' bash "$SCRIPT" exclude-check "$APP"
 
@@ -103,12 +106,15 @@ check 'live bundle untouched by refused restore' test "$before" = "$(bash "$SCRI
 
 # A running helper blocks restore too.
 cp /bin/sleep "$APP/Contents/MacOS/sleeper"
+if [[ "$(uname -s)" == Darwin ]]; then codesign --force --sign - "$APP/Contents/MacOS/sleeper"; fi
 "$APP/Contents/MacOS/sleeper" 60 &
-PIDS+=("$!")
+helper_pid=$!
+PIDS+=("$helper_pid")
 sleep 0.3
+kill -0 "$helper_pid" || { echo "fixture helper failed to start" >&2; exit 1; }
 expect_fail 'restore refuses while a helper runs from the bundle' 3 bash "$SCRIPT" restore "$WORK/backups/FilmCraft.app" "$APP"
-kill "${PIDS[-1]}" 2>/dev/null || true
-wait "${PIDS[-1]}" 2>/dev/null || true
+kill "$helper_pid" 2>/dev/null || true
+wait "$helper_pid" 2>/dev/null || true
 
 echo "passed: $pass  failed: $fail"
 [[ $fail -eq 0 ]]
