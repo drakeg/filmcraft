@@ -98,7 +98,10 @@ pub(super) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: egui::Rect) 
             if ui.button(tl!("Review edits")).clicked() {
                 match app.session.execute("transcript.reviewEdits", json!({})) {
                     Ok(result) => app.ui.transcript_review = result["suggestions"].as_array().cloned().unwrap_or_default(),
-                    Err(error) => app.ui.transcript_review.clear(),
+                    Err(error) => {
+                        app.ui.transcript_review.clear();
+                        app.ui.status = error.to_string();
+                    }
                 }
             }
         });
