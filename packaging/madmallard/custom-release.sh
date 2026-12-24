@@ -14,7 +14,8 @@
 #       Run codesign --verify --deep --strict and spctl --assess. Needs macOS; on any other host
 #       it exits 2 with "NOT RUN" so the gate fails closed.
 #   custom-release.sh exclude-check APP
-#       Exit 0 only when no process runs an executable inside APP. Exit 3 when one does.
+#       Exit 0 only when no process runs an executable inside APP. Exit 3 when one does, and
+#       exit 2 when the process list cannot be read (ps fails), so an unknown state never passes.
 #       This is a point-in-time check: it is not race-free against a launch that follows it.
 #   custom-release.sh backup APP BACKUP_DIR
 #       Copy APP into BACKUP_DIR/<basename>, which must not exist, and verify the copy's tree hash
@@ -33,6 +34,14 @@ usage() { sed -n '2,33p' "$0"; exit 2; }
 [[ $# -ge 1 ]] || usage
 cmd="$1"; shift
 
+# SHA-256 of stdin, as bare hex. Stock macOS ships shasum, not sha256sum; Linux may have either.
+sha256_stdin() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum | cut -d' ' -f1
+  elif command -v shasum >/dev/null 2>&1; then shasum -a 256 | cut -d' ' -f1
+  else die 'no SHA-256 tool found (need sha256sum or shasum)' 2
+  fi
+}
+
 tree_hash() {
   local dir="$1"
   [[ -d "$dir" && ! -L "$dir" ]] || die "not a directory: $dir" 2
@@ -41,23 +50,25 @@ tree_hash() {
     # Files: mode, path and content digest. Symlinks: path and target. Sorted for determinism.
     {
       find . -type f -print0 | sort -z | while IFS= read -r -d '' f; do
-        printf 'F %s %s %s\n' "$(stat -c %a "$f" 2>/dev/null || stat -f %Lp "$f")" "$f" "$(sha256sum "$f" | cut -d' ' -f1)"
+        printf 'F %s %s %s\n' "$(stat -c %a "$f" 2>/dev/null || stat -f %Lp "$f")" "$f" "$(sha256_stdin < "$f")"
       done
       find . -type l -print0 | sort -z | while IFS= read -r -d '' l; do
         printf 'L %s -> %s\n' "$l" "$(readlink "$l")"
       done
-    } | sha256sum | cut -d' ' -f1
+    } | sha256_stdin
   )
 }
 
 # Process paths: list running executables whose path starts with APP/. Uses ps, which works on
 # macOS and Linux alike.
+# Fails closed: if ps cannot list processes, the check is unavailable (exit 2), never "nothing running".
 # The app path goes in through the environment so this grep's own argv never matches.
 running_under() {
-  local app="$1"
-  ps -axo pid=,command= 2>/dev/null | APP_PREFIX="$app/" awk '
+  local app="$1" procs
+  procs="$(ps -axo pid=,command=)" || die 'cannot list processes with ps; not checking exclusion' 2
+  printf '%s\n' "$procs" | APP_PREFIX="$app/" awk '
     index($0, ENVIRON["APP_PREFIX"]) > 0 && index($0, "custom-release.sh") == 0 { print }
-  ' || true
+  '
 }
 
 case "$cmd" in
@@ -65,7 +76,7 @@ case "$cmd" in
     [[ $# -eq 2 ]] || usage
     [[ -f "$1" && ! -L "$1" ]] || die "not a regular file: $1" 2
     [[ "$2" =~ ^[0-9a-f]{64}$ ]] || die 'EXPECTED_SHA256 must be 64 lowercase hex characters' 2
-    actual="$(sha256sum "$1" | cut -d' ' -f1)"
+    actual="$(sha256_stdin < "$1")"
     [[ "$actual" == "$2" ]] || die "zip SHA-256 mismatch: expected $2, got $actual"
     echo "ok: zip sha256 $actual"
     ;;
@@ -130,7 +141,7 @@ case "$cmd" in
     [[ -f "$recorded_file" ]] || die "missing recorded backup hash: $recorded_file" 2
     recorded="$(cat -- "$recorded_file")"
     [[ "$(tree_hash "$backup")" == "$recorded" ]] || die 'backup tree hash does not match its record; not restoring'
-    "$0" exclude-check "$app" || exit 3
+    "$0" exclude-check "$app"
     aside="$app.replaced-$(date -u +%Y%m%dT%H%M%SZ)"
     [[ ! -e "$aside" ]] || die "aside path exists: $aside"
     mv -- "$app" "$aside"

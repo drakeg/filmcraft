@@ -17,14 +17,14 @@ Use upstream semantic version and record custom build commit separately; do not 
 ## MM-REL-1 qualification record
 
 Helper: `packaging/madmallard/custom-release.sh` (verify, backup, exclusion check, restore), with
-behaviour tests in `packaging/madmallard/custom-release-tests.sh` (23 checks, fixture bundles only).
+behaviour tests in `packaging/madmallard/custom-release-tests.sh` (30 checks, fixture bundles only).
 This record is append-only by release attempt. A check is not complete because a branch merged or
 a CI job was scheduled; record the exact artifact and evidence for each gate.
 
 | Attempt | Stable SHA | Gate | Required evidence | Result |
 |---|---|---|---|---|
 | 2026-12-24 (MAD-827) | 1815334e | Stable source | Exact merged commit on `madmallard/stable` | Recorded: `1815334e` (PR #21). Fresh checkout only; not a release candidate |
-| 2026-12-24 | 1815334e | Helper tests | `custom-release-tests.sh` on a Linux host | Passed 23/23. Fixture bundles only; no macOS install or signing exercised |
+| 2026-12-24 | 1815334e | Helper tests | `custom-release-tests.sh` on a Linux host | Passed 30/30 after QA fixes (shasum-only hashing, fail-closed ps). Fixture bundles only; no macOS run, so the macOS shasum path is covered by a shasum-only PATH test on Linux, not by macOS itself |
 | 2026-12-24 | 1815334e | Build | Clean-worktree desktop and CLI build of that SHA | Pending: not run in this run (no authorized build host step recorded) |
 | 2026-12-24 | 1815334e | Bundle identity | Version, commit, architecture and SHA-256 of the staged bundle | Pending authorized signing host |
 | 2026-12-24 | 1815334e | Signature | `custom-release.sh signature APP` output on macOS, naming the expected team | NOT RUN: macOS only; exits 2 on Linux |
