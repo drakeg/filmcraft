@@ -88,6 +88,7 @@ expect_fail 'malformed expected sha is a usage error' 2 bash "$SCRIPT" zip-sha "
 SHASUM_BIN="$WORK/bin-shasum-only"
 toolbin "$SHASUM_BIN" sha256sum
 if [[ ! -e "$SHASUM_BIN/shasum" ]]; then
+  # shellcheck disable=SC2016 # Preserve arguments for the generated shim.
   printf '#!/bin/sh\n[ "$1" = -a ] && shift 2\nexec %s "$@"\n' "$(command -v sha256sum)" > "$SHASUM_BIN/shasum"
   chmod +x "$SHASUM_BIN/shasum"
 fi
