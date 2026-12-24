@@ -554,7 +554,10 @@ fn export_template(s: &mut Session, p: &Value) -> Result<Value> {
         layers,
         graphic: meta,
         controls,
-        resources: gtemplate::Resources { fonts, images: it.graphic.as_ref().and_then(|m| m.template.as_ref()).map(|t| t.resources.images.clone()).unwrap_or_default() },
+        resources: gtemplate::Resources {
+            fonts,
+            images: it.graphic.as_ref().and_then(|m| m.template.as_ref()).map(|t| t.resources.images.clone()).unwrap_or_default(),
+        },
         ..Default::default()
     };
     t.validate().map_err(|e| EngineError::Other(e.to_string()))?;
