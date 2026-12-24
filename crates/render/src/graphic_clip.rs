@@ -496,7 +496,7 @@ pub fn raster_layer(spec: &LayerSpec, m: &Xform, cw: usize, ch: usize) -> Option
     let mut px = vec![0.0f32; w * h * 4];
     if let LayerContent::Image(image) = &spec.content {
         let decoded = decode_image(image)?;
-        let Some(inv) = invert_xform(m) else { return None };
+        let inv = invert_xform(m)?;
         for y in 0..h {
             for x in 0..w {
                 let (lx, ly) = apply(&inv, x as f32 + x0 as f32 + 0.5, y as f32 + y0 as f32 + 0.5);
@@ -579,7 +579,7 @@ fn decode_image(image: &filmcraft_project::graphic::ImageProps) -> Option<Image>
     let rgba = image::load_from_memory_with_format(&image.data, image::ImageFormat::Png).ok()?.to_rgba8();
     let (w, h) = rgba.dimensions();
     let mut out = Image::new(w as usize, h as usize);
-    for (dst, src) in out.px.chunks_exact_mut(4).zip(rgba.as_raw().chunks_exact(4)) {
+    for (dst, src) in out.px.as_chunks_mut::<4>().0.iter_mut().zip(rgba.as_raw().as_chunks::<4>().0) {
         let a = f32::from(src[3]) / 255.0;
         dst[0] = filmcraft_color::srgb_to_linear(f32::from(src[0]) / 255.0) * a;
         dst[1] = filmcraft_color::srgb_to_linear(f32::from(src[1]) / 255.0) * a;
