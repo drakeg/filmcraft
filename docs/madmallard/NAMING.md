@@ -21,7 +21,7 @@ Conventional Commit style: `type(scope): summary`, concise, lower-case summary, 
 
 ## Commits
 
-FilmCraft's root [AGENTS.md](../../AGENTS.md) rule still applies: the commit subject starts with the task id, for example `MM-EDIT-4: suggest transcript-driven B-roll`. Use the area prefix (`docs: …`) when there is no task id. MAD-833 asked for Conventional Commit subjects in commits too; that conflicts with the repo rule, and the repo rule wins until an RFC changes it.
+FilmCraft's root [AGENTS.md](../../AGENTS.md) rule still applies: the commit subject starts with the task id, for example `MM-EDIT-4: suggest transcript-driven B-roll`. Every commit needs a task id; if the work has none, get one before committing. MAD-833 asked for Conventional Commit subjects in commits too; that conflicts with the repo rule, and the repo rule wins until an RFC changes it.
 
 - One task per commit.
 - AI-authored commits end with the attribution line the environment requires.
