@@ -297,11 +297,20 @@ pub(crate) fn template_controls(app: &mut FilmcraftApp, ui: &mut egui::Ui, clip:
                 for control in &link.controls {
                     if control.kind == ControlKind::Asset {
                         let label = control.name.clone();
-                        let file = link.resources.images.iter().find(|image| image.id == control.id).map(|image| image.file.clone()).unwrap_or_else(|| "No image".into());
-                        let clicked = Field::new(label).show(ui, |ui, _| {
-                            Text::new(file.clone()).show(ui);
-                            Button::new("Replace PNG…").automation_key(format!("gfxTemplates.control.{}", control.id)).show(ui).clicked()
-                        }).inner.unwrap_or(false);
+                        let file = link
+                            .resources
+                            .images
+                            .iter()
+                            .find(|image| image.id == control.id)
+                            .map(|image| image.file.clone())
+                            .unwrap_or_else(|| "No image".into());
+                        let clicked = Field::new(label)
+                            .show(ui, |ui, _| {
+                                Text::new(file.clone()).show(ui);
+                                Button::new("Replace PNG…").automation_key(format!("gfxTemplates.control.{}", control.id)).show(ui).clicked()
+                            })
+                            .inner
+                            .unwrap_or(false);
                         if clicked {
                             let epoch = app.session.document_epoch;
                             let sequence = app.session.state.active_sequence;
@@ -315,11 +324,18 @@ pub(crate) fn template_controls(app: &mut FilmcraftApp, ui: &mut egui::Ui, clip:
                                 const MAX: u64 = 8 * 1024 * 1024;
                                 let bytes = match app.session.services.file_size(path) {
                                     Ok(size) if size <= MAX => app.session.services.read_file(path),
-                                    _ => { app.ui.status = "Logo must be a readable PNG under 8 MiB".into(); return; }
+                                    _ => {
+                                        app.ui.status = "Logo must be a readable PNG under 8 MiB".into();
+                                        return;
+                                    }
                                 };
-                                let Ok(bytes) = bytes else { app.ui.status = "Cannot read logo".into(); return; };
+                                let Ok(bytes) = bytes else {
+                                    app.ui.status = "Cannot read logo".into();
+                                    return;
+                                };
                                 if bytes.len() as u64 > MAX || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-                                    app.ui.status = "Invalid PNG or image exceeds 8 MiB".into(); return;
+                                    app.ui.status = "Invalid PNG or image exceeds 8 MiB".into();
+                                    return;
                                 }
                                 let file = std::path::Path::new(path).file_name().and_then(|name| name.to_str()).unwrap_or("logo.png");
                                 let value = json!({"file":file,"mime":"image/png","data":filmcraft_project::gtemplate::base64_encode(&bytes)});

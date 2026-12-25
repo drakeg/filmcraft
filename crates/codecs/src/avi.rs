@@ -430,7 +430,7 @@ impl AviSource {
             } else {
                 rate
             };
-            let bitrate = (secs > 0.0).then(|| (vs.chunks.iter().map(|c| u64::from(c.size)).sum::<u64>() as f64 * 8.0 / secs) as u64);
+            let bitrate = if secs > 0.0 { Some((vs.chunks.iter().map(|c| u64::from(c.size)).sum::<u64>() as f64 * 8.0 / secs) as u64) } else { None };
             let vprp = match vstream {
                 Some(i) => video_properties(&*bytes.0, i).map_err(|e| CodecError::Container(e.to_string()))?,
                 None => None,
