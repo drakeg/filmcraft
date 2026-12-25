@@ -1156,21 +1156,24 @@ fn remove_ranges(s: &mut Session, label: &str, ranges: Vec<TimeRange>) -> Result
     Ok(json!({"removed": n, "ticks": total.0, "seconds": total.0 as f64 / TICKS_PER_SECOND as f64}))
 }
 
-/// Review transcript gaps and filler words without modifying the project or its history.
-fn review_edits(s: &mut Session, p: &Value) -> Result<Value> {
-    const CMD: &str = "transcript.reviewEdits";
+/// The gap length to report and the air to keep on each side of it (`minSeconds`, `keepSeconds`).
+fn review_gap_params(cmd: &str, p: &Value) -> Result<(Tick, Tick)> {
     let seconds = |key: &str, default: f64, min: f64| -> Result<f64> {
         let v = match p.get(key) {
-            Some(v) => v.as_f64().ok_or_else(|| bad(CMD, format!("{key} must be a number")))?,
+            Some(v) => v.as_f64().ok_or_else(|| bad(cmd, format!("{key} must be a number")))?,
             None => default,
         };
         if !v.is_finite() || !(min..=60.0).contains(&v) {
-            return Err(bad(CMD, format!("{key} must be between {min} and 60 seconds")));
+            return Err(bad(cmd, format!("{key} must be between {min} and 60 seconds")));
         }
         Ok(v)
     };
-    let min = Tick::from_seconds_f64(seconds("minSeconds", 2.0, 0.1)?);
-    let keep = Tick::from_seconds_f64(seconds("keepSeconds", 0.25, 0.0)?);
+    Ok((Tick::from_seconds_f64(seconds("minSeconds", 2.0, 0.1)?), Tick::from_seconds_f64(seconds("keepSeconds", 0.25, 0.0)?)))
+}
+
+/// Review transcript gaps and filler words without modifying the project or its history.
+fn review_edits(s: &mut Session, p: &Value) -> Result<Value> {
+    let (min, keep) = review_gap_params("transcript.reviewEdits", p)?;
     let words = sequence_words(s);
     let mut suggestions = Vec::new();
     for r in tx::find_pauses(&words, min, keep, s.sequence_rate()) {
@@ -1209,12 +1212,14 @@ fn review_edits(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// Apply one reviewed range only if it still exists at the requested location.
 /// The review panel uses this as its stale-result guard; the normal edit history makes it undoable.
+/// A gap's range depends on `minSeconds` and `keepSeconds`, so pass the values the review was made with.
 fn accept_reviewed_edit(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "transcript.acceptReviewedEdit";
     let kind = str_p(p, "kind").ok_or_else(|| bad(CMD, "`kind` is required"))?;
     if !matches!(kind, "transcriptGap" | "filler") {
         return Err(bad(CMD, "only gap and filler suggestions can be accepted"));
     }
+    let (min, keep) = review_gap_params(CMD, p)?;
     let start = u64_p(p, "start").ok_or_else(|| bad(CMD, "`start` is required"))?;
     let end = u64_p(p, "end").ok_or_else(|| bad(CMD, "`end` is required"))?;
     if end <= start {
@@ -1223,10 +1228,11 @@ fn accept_reviewed_edit(s: &mut Session, p: &Value) -> Result<Value> {
     let range = TimeRange::from_bounds(Tick(start as i64), Tick(end as i64));
     let current = sequence_words(s);
     let matches = if kind == "transcriptGap" {
-        tx::find_pauses(&current, Tick::from_seconds_f64(2.0), Tick::from_seconds_f64(0.25), s.sequence_rate()).into_iter().any(|r| r == range)
+        tx::find_pauses(&current, min, keep, s.sequence_rate()).into_iter().any(|r| r == range)
     } else {
         let fillers: Vec<String> = tx::DEFAULT_FILLERS.iter().map(|f| f.to_string()).collect();
-        tx::filler_ranges(&current, &tx::find_fillers(&current, &fillers), s.sequence_rate()).into_iter().any(|r| r == range)
+        // Hit by hit, as the review reports them: neighbouring fillers taken together merge into one range.
+        tx::find_fillers(&current, &fillers).into_iter().any(|hit| tx::filler_ranges(&current, &[hit], s.sequence_rate()).contains(&range))
     };
     if !matches {
         return Err(EngineError::Other("suggestion is stale; review the current transcript again".into()));
@@ -1596,7 +1602,7 @@ pub fn commands() -> Vec<CommandSpec> {
             "transcript.acceptReviewedEdit",
             "Accept Reviewed Edit",
             &[],
-            r#"{"kind":"transcriptGap|filler","start":ticks,"end":ticks}"#,
+            r#"{"kind":"transcriptGap|filler","start":ticks,"end":ticks,"minSeconds":f?,"keepSeconds":f?}"#,
             has_transcript,
             accept_reviewed_edit,
             true,

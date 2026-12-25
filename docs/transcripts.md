@@ -55,6 +55,7 @@ the control channel and MCP agents can do the same.
 | `transcript.delete` | Remove transcripts. |
 | `transcript.inspect` | The sequence transcript: words (index, text, sequence times, speaker, clip), paragraphs, speakers, the word at the playhead. |
 | `transcript.reviewEdits` | Review transcript gaps and filler words without applying edits; see below. |
+| `transcript.acceptReviewedEdit` | Ripple-delete one reviewed gap or filler (`kind`, `start`, `end`), as one undo step; refused when the suggestion is stale. |
 | `transcript.search` | Word-index ranges matching a phrase (case and punctuation ignored; the last word may be a prefix). |
 | `transcript.select` | Mark In/Out around words `from..=to` (frame-snapped outward) and move the playhead there. |
 | `transcript.extract` / `transcript.lift` | Extract (ripple) or lift the words' frames on the targeted tracks. |
@@ -69,6 +70,10 @@ the control channel and MCP agents can do the same.
 Run `transcript.reviewEdits` after transcribing the sequence. Optional numeric parameters are `minSeconds` (default 2, range 0.1–60) and `keepSeconds` (default 0.25, range 0–60), which retains air on each side of a gap. The command does not change the project or undo history.
 
 The JSON report uses `timeBasis: sequenceElapsed` and `ticksPerSecond` to interpret suggestion `start` and `end` values. Suggestions are sorted by start time, with kinds `transcriptGap` or `filler` (the latter includes text). At most 1000 suggestions are returned; check `total` and `truncated` before treating the report as complete. Transcript gaps are not verified silence: listen for dialogue, music and ambient sound before applying any cuts.
+
+`transcript.acceptReviewedEdit` applies one `transcriptGap` or `filler` suggestion from the report. For a gap, pass the `minSeconds` and `keepSeconds` the report was made with. It is refused when the current transcript no longer has that range, so run the review again after other edits: a cut moves every later suggestion earlier. A `repeatedPhrase` suggestion is for review only and can't be accepted.
+
+In the Text panel's Transcript tab, **Review edits** lists the suggestions with Seek, Accept and Reject. Accepting one moves the later ones with the cut.
 
 ## Speech recognition
 

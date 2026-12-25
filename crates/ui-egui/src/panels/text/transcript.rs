@@ -4,16 +4,17 @@ use craft::behavior::IconId;
 use craft::behavior::fit::FitKeep;
 use craft::keymap::CommandRef;
 use craft::ui::bars::{Bar, BarItem, BarItems, BarKind};
+use craft::ui::buttons::Button;
 use craft::ui::contract::{Bind, Gap, Lazy, Pad, Props as _, Scroll, Show as _, ShowContainer as _};
 use craft::ui::display::{Shade, Text};
-use craft::ui::layout_components::Stack;
+use craft::ui::layout_components::{Row, Stack};
 use craft::ui::notices::{NoticeAction, NoticeIcon};
 use craft::ui::primitives::IconSpec;
 use craft::ui::runtime::env::Env as UiEnv;
 use craft::ui::style::{Span, SurfaceKind, TypeRole};
 use craft::ui::text::{RunWord, TextField, WordRange, WordRun, WordState};
-use filmcraft_time::{TimeDisplay, format_time};
-use serde_json::json;
+use filmcraft_time::{Tick, TimeDisplay, format_time};
+use serde_json::{Value, json};
 
 use crate::FilmcraftApp;
 use crate::dock::PanelKind;
@@ -33,6 +34,79 @@ pub(crate) fn selection(app: &mut FilmcraftApp) -> Option<(usize, usize)> {
     }
     app.ui.transcript_sel_of = Some(now);
     app.ui.transcript_sel
+}
+
+/// The suggested edits under the toolbar, each to seek to, accept or reject.
+fn review_list(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
+    if app.ui.transcript_review.is_empty() {
+        return;
+    }
+    let rate = app.session.sequence_rate();
+    let df = app.session.active_sequence().is_some_and(|seq| seq.settings.drop_frame);
+    let time = |ticks: i64| format_time(Tick(ticks), rate, df, TimeDisplay::Timecode, 48_000);
+    let mut accept = None;
+    let mut reject = None;
+    // The list scrolls in part of the panel, so a long review leaves the transcript in view.
+    let room = ui.available_height() * 0.4;
+    Stack::new().fill_width().room_height(room).show(ui, |ui, _| {
+        Stack::new().fill_width().pad(Pad::Control).scroll(Scroll::vertical()).show(ui, |ui, _| {
+            Text::new(tl!("Suggested edits — review each result before applying")).show(ui);
+            for (index, suggestion) in app.ui.transcript_review.iter().enumerate() {
+                let (start, end) = bounds(suggestion);
+                let kind = suggestion["kind"].as_str().unwrap_or_default();
+                let name = match kind {
+                    "transcriptGap" => tl!("Gap"),
+                    "filler" => tl!("Filler"),
+                    _ => tl!("Repeated phrase"),
+                };
+                let text = suggestion["text"].as_str().map(|text| format!("  “{text}”")).unwrap_or_default();
+                let key = |part: &str| format!("text.transcript.review.{index}.{part}");
+                Row::new().fill_width().show(ui, |ui, _| {
+                    if Button::new(tl!("Seek")).automation_key(key("seek")).show(ui).clicked() {
+                        app.session.set_playhead(Tick(start));
+                    }
+                    // A repeated phrase is for review only: which take to cut is the editor's choice.
+                    if matches!(kind, "transcriptGap" | "filler") && Button::new(tl!("Accept")).automation_key(key("accept")).show(ui).clicked() {
+                        accept = Some(index);
+                    }
+                    if Button::new(tl!("Reject")).automation_key(key("reject")).show(ui).clicked() {
+                        reject = Some(index);
+                    }
+                    Text::new(format!("{name}  {}–{}{text}", time(start), time(end))).automation_key(key("label")).show(ui);
+                });
+            }
+        });
+    });
+    if let Some(index) = accept {
+        let suggestion = app.ui.transcript_review[index].clone();
+        let (start, end) = bounds(&suggestion);
+        match app.session.execute("transcript.acceptReviewedEdit", json!({"kind": suggestion["kind"], "start": start, "end": end})) {
+            Ok(_) => {
+                app.ui.transcript_review.remove(index);
+                shift_after_cut(&mut app.ui.transcript_review, start, end);
+            }
+            Err(error) => app.ui.status = error.to_string(),
+        }
+    } else if let Some(index) = reject {
+        app.ui.transcript_review.remove(index);
+    }
+}
+
+/// A suggestion's start and end, in sequence ticks.
+fn bounds(suggestion: &Value) -> (i64, i64) {
+    (suggestion["start"].as_i64().unwrap_or_default(), suggestion["end"].as_i64().unwrap_or_default())
+}
+
+/// Moves the suggestions after the ripple-deleted `start..end` with the cut, and drops those that overlapped it.
+fn shift_after_cut(review: &mut Vec<Value>, start: i64, end: i64) {
+    review.retain_mut(|suggestion| {
+        let (from, to) = bounds(suggestion);
+        if from >= end {
+            suggestion["start"] = json!(from - (end - start));
+            suggestion["end"] = json!(to - (end - start));
+        }
+        from >= end || to <= start
+    });
 }
 
 /// Shows the transcript and its editing actions.
@@ -95,9 +169,14 @@ pub(super) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: egui::Rect) 
             })
             .collect();
             BarItems::new(items).show(ui);
-            if ui.button(tl!("Review edits")).clicked() {
+            if Button::new(tl!("Review edits")).automation_key("text.transcript.review").show(ui).clicked() {
                 match app.session.execute("transcript.reviewEdits", json!({})) {
-                    Ok(result) => app.ui.transcript_review = result["suggestions"].as_array().cloned().unwrap_or_default(),
+                    Ok(result) => {
+                        app.ui.transcript_review = result["suggestions"].as_array().cloned().unwrap_or_default();
+                        if app.ui.transcript_review.is_empty() {
+                            app.ui.status = tl!("No suggested edits").into();
+                        }
+                    }
                     Err(error) => {
                         app.ui.transcript_review.clear();
                         app.ui.status = error.to_string();
@@ -105,35 +184,7 @@ pub(super) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: egui::Rect) 
                 }
             }
         });
-        if !app.ui.transcript_review.is_empty() {
-            ui.group(|ui| {
-                ui.label(tl!("Suggested edits — review each result before applying"));
-                let mut remove = None;
-                for (index, suggestion) in app.ui.transcript_review.iter().enumerate() {
-                    let kind = suggestion["kind"].as_str().unwrap_or("edit");
-                    let start = suggestion["start"].as_i64().unwrap_or_default();
-                    let end = suggestion["end"].as_i64().unwrap_or_default();
-                    ui.horizontal(|ui| {
-                        if ui.button(tl!("Seek")).clicked() {
-                            app.session.set_playhead(filmcraft_time::Tick(start));
-                        }
-                        ui.label(format!("{kind}  {}–{}", start, end));
-                        if ui.button(tl!("Accept")).clicked() {
-                            match app.session.execute("transcript.acceptReviewedEdit", json!({"kind": kind, "start": start, "end": end})) {
-                                Ok(_) => remove = Some(index),
-                                Err(error) => app.ui.status = error.to_string(),
-                            }
-                        }
-                        if ui.button(tl!("Reject")).clicked() {
-                            remove = Some(index);
-                        }
-                    });
-                }
-                if let Some(index) = remove {
-                    app.ui.transcript_review.remove(index);
-                }
-            });
-        }
+        review_list(app, ui);
         let highlights = app.transcript_cache.highlights(&app.ui.transcript_search);
         let current = filmcraft_edit::transcript::word_at(words, app.session.playhead());
         let rate = app.session.sequence_rate();
