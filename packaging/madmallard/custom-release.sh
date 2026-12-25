@@ -16,6 +16,7 @@
 #   custom-release.sh exclude-check APP
 #       Exit 0 only when no process runs an executable inside APP. Exit 3 when one does, and
 #       exit 2 when the process list cannot be read (ps fails), so an unknown state never passes.
+#       APP must exist. A relative or symlinked APP is also matched by its resolved path.
 #       This is a point-in-time check: it is not race-free against a launch that follows it.
 #   custom-release.sh backup APP BACKUP_DIR
 #       Copy APP into BACKUP_DIR/<basename>, which must not exist, and verify the copy's tree hash
@@ -29,7 +30,7 @@
 set -euo pipefail
 
 die() { printf 'error: %s\n' "$*" >&2; exit "${2:-1}"; }
-usage() { sed -n '2,33p' "$0"; exit 2; }
+usage() { awk 'NR > 1 { if (!/^#/) exit; print }' "$0"; exit 2; }
 
 [[ $# -ge 1 ]] || usage
 cmd="$1"; shift
@@ -45,16 +46,21 @@ sha256_stdin() {
 tree_hash() {
   local dir="$1"
   [[ -d "$dir" && ! -L "$dir" ]] || die "not a directory: $dir" 2
+  # Called from `if` conditions too, where `set -e` is off: each failure exits explicitly, so an
+  # unreadable file fails the hash instead of being recorded with an empty digest.
   (
-    cd "$dir"
+    cd "$dir" || exit 1
     # Files: mode, path and content digest. Symlinks: path and target. Sorted for determinism.
     {
       find . -type f -print0 | sort -z | while IFS= read -r -d '' f; do
-        printf 'F %s %s %s\n' "$(stat -c %a "$f" 2>/dev/null || stat -f %Lp "$f")" "$f" "$(sha256_stdin < "$f")"
-      done
+        mode="$(stat -c %a "$f" 2>/dev/null || stat -f %Lp "$f")" || exit 1
+        digest="$(sha256_stdin < "$f")" || exit 1
+        printf 'F %s %s %s\n' "$mode" "$f" "$digest"
+      done || exit 1
       find . -type l -print0 | sort -z | while IFS= read -r -d '' l; do
-        printf 'L %s -> %s\n' "$l" "$(readlink "$l")"
-      done
+        target="$(readlink "$l")" || exit 1
+        printf 'L %s -> %s\n' "$l" "$target"
+      done || exit 1
     } | sha256_stdin
   )
 }
@@ -64,10 +70,15 @@ tree_hash() {
 # Fails closed: if ps cannot list processes, the check is unavailable (exit 2), never "nothing running".
 # The app path goes in through the environment so this grep's own argv never matches.
 running_under() {
-  local app="$1" procs
+  local app="$1" procs real
+  [[ -d "$app" ]] || die "not an app bundle directory: $app" 2
+  # ps reports the path a process was started with. Match the absolute path as given and the
+  # path with symlinks resolved, so `./FilmCraft.app` or a linked parent cannot hide a process.
+  real="$(cd -- "$app" && pwd -P)" || die "cannot resolve: $app" 2
+  app="$(cd -- "$(dirname -- "$app")" && pwd -L)/$(basename -- "$app")"
   procs="$(ps -axo pid=,command=)" || die 'cannot list processes with ps; not checking exclusion' 2
-  printf '%s\n' "$procs" | APP_PREFIX="$app/" awk '
-    index($0, ENVIRON["APP_PREFIX"]) > 0 && index($0, "custom-release.sh") == 0 { print }
+  printf '%s\n' "$procs" | APP_PREFIX="$app/" REAL_PREFIX="$real/" awk '
+    (index($0, ENVIRON["APP_PREFIX"]) > 0 || index($0, ENVIRON["REAL_PREFIX"]) > 0) && index($0, "custom-release.sh") == 0 { print }
   '
 }
 
@@ -141,7 +152,7 @@ case "$cmd" in
     [[ -f "$recorded_file" ]] || die "missing recorded backup hash: $recorded_file" 2
     recorded="$(cat -- "$recorded_file")"
     [[ "$(tree_hash "$backup")" == "$recorded" ]] || die 'backup tree hash does not match its record; not restoring'
-    "$0" exclude-check "$app"
+    bash "$0" exclude-check "$app"
     aside="$app.replaced-$(date -u +%Y%m%dT%H%M%SZ)"
     [[ ! -e "$aside" ]] || die "aside path exists: $aside"
     mv -- "$app" "$aside"

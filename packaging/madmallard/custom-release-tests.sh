@@ -76,6 +76,21 @@ check 'tree hash changes with content' test "$h1" != "$(bash "$SCRIPT" tree-hash
 printf 'asset\n' > "$APP/Contents/Resources/asset.bin"
 check 'tree hash returns to original after restoring content' test "$h1" = "$(bash "$SCRIPT" tree-hash "$APP")"
 
+# One file that cannot be hashed must fail the tree hash, not be recorded with an empty digest.
+# This shim fails only for asset.bin's content, so the final digest over the listing still works.
+HASH_BROKEN="$WORK/bin-hash-broken"
+toolbin "$HASH_BROKEN" sha256sum shasum
+cat > "$HASH_BROKEN/sha256sum" <<'SHIM'
+#!/usr/bin/env python3
+import hashlib, sys
+data = sys.stdin.buffer.read()
+if data == b"asset\n":
+    sys.exit(1)
+print(hashlib.sha256(data).hexdigest(), "-")
+SHIM
+chmod +x "$HASH_BROKEN/sha256sum"
+expect_fail 'tree hash fails when one file cannot be hashed' 1 env -i PATH="$HASH_BROKEN" bash "$SCRIPT" tree-hash "$APP"
+
 # Zip identity: the expected SHA must match exactly.
 printf 'zip-bytes' > "$WORK/release.zip"
 zsha="$(sha_file "$WORK/release.zip")"
@@ -121,9 +136,15 @@ PIDS+=("$helper_pid")
 sleep 0.3
 kill -0 "$helper_pid" || { echo "fixture helper failed to start" >&2; exit 1; }
 expect_fail 'exclude-check blocks while a helper runs from the bundle' 3 bash "$SCRIPT" exclude-check "$APP"
+# The same process must be found when the bundle is named by a relative path or through a symlink.
+# shellcheck disable=SC2016 # Expanded by the inner bash.
+expect_fail 'exclude-check blocks for a relative bundle path' 3 bash -c 'cd "$1" && exec bash "$2" exclude-check FilmCraft.app' _ "$WORK/live" "$SCRIPT"
+ln -s "$WORK/live" "$WORK/linked"
+expect_fail 'exclude-check blocks for a symlinked bundle path' 3 bash "$SCRIPT" exclude-check "$WORK/linked/FilmCraft.app"
 kill "$helper_pid" 2>/dev/null || true
 wait "$helper_pid" 2>/dev/null || true
 rm -f "$APP/Contents/MacOS/sleeper"
+expect_fail 'exclude-check refuses a missing bundle' 2 bash "$SCRIPT" exclude-check "$WORK/live/Missing.app"
 check 'exclude-check passes again after the helper exits' bash "$SCRIPT" exclude-check "$APP"
 
 # A ps that cannot list processes must not read as "nothing running": the check fails closed (exit 2).
