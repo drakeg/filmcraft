@@ -2214,10 +2214,7 @@ fn build() -> Vec<CommandSpec> {
                     n
                 }
                 // Everything else back to its defaults; the agent settings stay the person's.
-                None => crate::autosave::Preferences {
-                    integrations: s.prefs.integrations.clone(),
-                    ..Default::default()
-                },
+                None => crate::autosave::Preferences { integrations: s.prefs.integrations.clone(), ..Default::default() },
             };
             s.set_prefs(next).map_err(|e| EngineError::Other(format!("saving preferences: {e}")))?;
             Ok(s.prefs.to_value())
