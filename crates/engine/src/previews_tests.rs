@@ -140,6 +140,41 @@ fn render_turns_green_edit_invalidates_and_undo_restores() {
     let _ = std::fs::remove_dir_all(s.previews.dir().unwrap());
 }
 
+/// A QA result is only valid for the project revision it rendered.  A correction
+/// invalidates that result, and the same render command can be used for the
+/// correction/retest relay without creating a second QA lifecycle.
+#[test]
+fn revision_bound_qa_artifact_is_invalidated_and_retested_after_correction() {
+    let (mut s, clip) = session("qa-revision-bound");
+    let initial_revision = s.revision;
+
+    render_tint(&mut s, clip);
+    let rendered_revision = s.revision;
+    assert!(rendered_revision >= initial_revision, "render must identify a project revision");
+    assert_eq!(states(&s), vec!["green", "none"]);
+    let seq = s.state.active_sequence.unwrap();
+    assert!(s.previews.frame(&s.media, &s.project, seq, 5, 1.0).is_some(), "the QA artifact is available at its rendered revision");
+
+    // A correction changes the project revision and invalidates the prior result.
+    s.edit_sequence("QA correction", |q, _, _| {
+        let (_, item) = q.find_item_mut(clip).unwrap();
+        item.effect_mut("tint").unwrap().params.values_mut().find(|p| matches!(p.value, ParamValue::Float(_))).unwrap().value = ParamValue::Float(45.0);
+        Ok(())
+    })
+    .unwrap();
+    assert!(s.revision > rendered_revision, "the correction must move to a new revision");
+    assert_eq!(states(&s), vec!["yellow", "none"]);
+    assert!(s.previews.frame(&s.media, &s.project, seq, 5, 1.0).is_none(), "the old artifact must not satisfy the corrected revision");
+
+    // Retest through the existing render command and verify the corrected artifact.
+    render_tint(&mut s, clip);
+    assert!(s.revision > rendered_revision);
+    assert_eq!(states(&s), vec!["green", "none"]);
+    assert!(s.previews.frame(&s.media, &s.project, seq, 5, 1.0).is_some(), "the corrected revision must have a fresh QA artifact");
+
+    let _ = std::fs::remove_dir_all(s.previews.dir().unwrap());
+}
+
 fn max_diff(a: &[u8], b: &[u8]) -> i32 {
     a.iter().zip(b).map(|(a, b)| (*a as i32 - *b as i32).abs()).max().unwrap()
 }
