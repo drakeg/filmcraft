@@ -134,8 +134,8 @@ pub struct TemplateLink {
     pub id: String,
     pub name: String,
     pub controls: Vec<TemplateControl>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub images: Vec<ImageResource>,
+    #[serde(default, skip_serializing_if = "Resources::is_empty")]
+    pub resources: Resources,
 }
 
 /// A font embedded in a template.
@@ -380,7 +380,7 @@ impl GraphicsTemplate {
             }
         }
         let mut meta = self.graphic.clone();
-        meta.template = Some(TemplateLink { id: self.id.clone(), name: self.name.clone(), controls: self.controls.clone(), images: self.resources.images.clone() });
+        meta.template = Some(TemplateLink { id: self.id.clone(), name: self.name.clone(), controls: self.controls.clone(), resources: self.resources.clone() });
         (layers, meta)
     }
 }
@@ -417,14 +417,22 @@ pub fn base64_encode(data: &[u8]) -> String {
 }
 
 pub fn base64_decode(s: &str) -> Option<Vec<u8>> {
-    let mut out = Vec::with_capacity(s.len() / 4 * 3);
+    // Strict standard base64: four characters per group, padding only at the very end (one or
+    // two `=`), and no data after it. A stray `=` used to stop the decoder early and return a
+    // truncated payload, which for a packed analysis reads as a valid shorter path.
+    let clean: Vec<u8> = s.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    if !clean.len().is_multiple_of(4) {
+        return None;
+    }
+    let pad = clean.iter().rev().take_while(|&&b| b == b'=').count();
+    if pad > 2 || clean[..clean.len() - pad].contains(&b'=') {
+        return None;
+    }
+    let mut out = Vec::with_capacity(clean.len() / 4 * 3);
     let mut acc = 0u32;
     let mut bits = 0;
-    for b in s.bytes().filter(|b| !b.is_ascii_whitespace()) {
-        if b == b'=' {
-            break;
-        }
-        let v = B64.iter().position(|&x| x == b)? as u32;
+    for b in &clean[..clean.len() - pad] {
+        let v = B64.iter().position(|&x| x == *b)? as u32;
         acc = acc << 6 | v;
         bits += 6;
         if bits >= 8 {
@@ -467,7 +475,16 @@ fn shape(uid: u64, name: &str, kind: u32, pos: (f64, f64), size: (f64, f64), col
 }
 
 fn image(uid: u64, name: &str, asset: &str, pos: (f64, f64)) -> EffectInstance {
-    let mut e = EffectInstance { effect: graphic::IMAGE_LAYER.into(), enabled: true, params: Default::default(), masks: Vec::new(), post_fader: false, essential: false, layer: Some(Box::new(LayerExtra { uid, ..Default::default() })) };
+    let mut e = EffectInstance {
+        effect: graphic::IMAGE_LAYER.into(),
+        enabled: true,
+        params: Default::default(),
+        masks: Vec::new(),
+        post_fader: false,
+        essential: false,
+        analysis: None,
+        layer: Some(Box::new(LayerExtra { uid, ..Default::default() })),
+    };
     set(&mut e, "name", ParamValue::Text(name.into()));
     set(&mut e, "asset", ParamValue::Text(asset.into()));
     set(&mut e, "position", ParamValue::Vec2(Vec2::new(pos.0, pos.1)));
@@ -528,8 +545,11 @@ pub fn builtin_templates() -> Vec<GraphicsTemplate> {
         let mut subtitle = text(4, "Subtitle", "Your role", (302.0, 958.0), 32.0, "Regular");
         set(&mut subtitle, "fill_color", rgb(0x93c5fd));
         let mut t = builtin(
-            "brand-lower-third", "Brand Lower Third", "Lower Thirds",
-            "A reusable branded lower third with a replaceable logo asset.", 6,
+            "brand-lower-third",
+            "Brand Lower Third",
+            "Lower Thirds",
+            "A reusable branded lower third with a replaceable logo asset.",
+            6,
             vec![panel, logo, title, subtitle],
             vec![
                 ctl("title", "Title", 3, "text"),
@@ -599,6 +619,25 @@ pub fn builtin_templates() -> Vec<GraphicsTemplate> {
                 ctl("rule_color", "Rule Color", 2, "fill_color"),
                 ctl("font", "Font", 1, "font"),
                 slider("name_size", "Name Size", 1, "size", 24.0, 140.0),
+            ],
+        ));
+    }
+    // A single text layer for a plain title.
+    {
+        let mut title = text(1, "Title", "Title", (960.0, 540.0), 156.0, "Regular");
+        set(&mut title, "align", ParamValue::Choice(1));
+        v.push(builtin(
+            "title-basic",
+            "Title – Basic",
+            "Titles",
+            "A centered title with a single editable text layer.",
+            5,
+            vec![title],
+            vec![
+                ctl("title", "Title", 1, "text"),
+                ctl("font", "Font", 1, "font"),
+                slider("title_size", "Title Size", 1, "size", 24.0, 240.0),
+                ctl("text_color", "Text Color", 1, "fill_color"),
             ],
         ));
     }
@@ -765,6 +804,70 @@ pub fn builtin_templates() -> Vec<GraphicsTemplate> {
         t.graphic.roll = Roll { mode: RollMode::CrawlLeft, start_off_screen: true, end_off_screen: true, ..Default::default() };
         v.push(t);
     }
+
+    // Preserve both the existing editable brand-name controls and the new image-asset
+    // replacement capability. The logo image layer references the bundled image resource.
+    {
+        let mut bar = shape(1, "Brand Bar", 0, (960.0, 540.0), (1920.0, 1080.0), 0x0f172a);
+        set(&mut bar, "opacity", ParamValue::Float(96.0));
+        let mut brand = text(2, "Brand Name", "YOUR BRAND", (960.0, 420.0), 72.0, "Bold");
+        set(&mut brand, "align", ParamValue::Choice(1));
+        set(&mut brand, "fill_color", rgb(0x67e8f9));
+        let mut title = text(3, "Title", "Your Story", (960.0, 555.0), 116.0, "Bold");
+        set(&mut title, "align", ParamValue::Choice(1));
+        set(&mut title, "fill_color", rgb(0xffffff));
+        let logo = image(4, "Logo", "logo", (200.0, 200.0));
+        let mut t = builtin(
+            "brand-intro",
+            "Brand Intro",
+            "Branding",
+            "A reusable opener with editable brand name, title, and replaceable logo image.",
+            5,
+            vec![bar, brand, title, logo],
+            vec![
+                ctl("brand_name", "Brand Name", 2, "text"),
+                ctl("title", "Title", 3, "text"),
+                ctl("brand_color", "Brand Name Color", 2, "fill_color"),
+                TemplateControl { id: "logo".into(), name: "Logo".into(), kind: ControlKind::Asset, layer: 0, param: "asset".into(), ..Default::default() },
+            ],
+        );
+        t.resources.images.push(ImageResource { id: "logo".into(), file: "logo.svg".into(), mime: "image/svg+xml".into(), data: "PHN2Zy8+".into() });
+        t.graphic.intro = Tick(TICKS_PER_SECOND);
+        t.graphic.outro = Tick(TICKS_PER_SECOND);
+        v.push(t);
+    }
+
+    // The end card also retains the editable brand name and gains a real image layer.
+    {
+        let mut bar = shape(1, "Brand Bar", 0, (960.0, 540.0), (1920.0, 1080.0), 0x111827);
+        set(&mut bar, "opacity", ParamValue::Float(96.0));
+        let mut brand = text(2, "Brand Name", "YOUR BRAND", (960.0, 510.0), 84.0, "Bold");
+        set(&mut brand, "align", ParamValue::Choice(1));
+        set(&mut brand, "fill_color", rgb(0xfacc15));
+        let mut sub = text(3, "Message", "Thanks for watching", (960.0, 635.0), 48.0, "Regular");
+        set(&mut sub, "align", ParamValue::Choice(1));
+        set(&mut sub, "fill_color", rgb(0xe5e7eb));
+        let logo = image(4, "Logo", "logo", (200.0, 220.0));
+        let mut t = builtin(
+            "brand-outro",
+            "Brand Outro",
+            "Branding",
+            "A reusable end card with editable brand name, message, and replaceable logo image.",
+            5,
+            vec![bar, brand, sub, logo],
+            vec![
+                ctl("brand_name", "Brand Name", 2, "text"),
+                ctl("message", "Message", 3, "text"),
+                ctl("brand_color", "Brand Name Color", 2, "fill_color"),
+                TemplateControl { id: "logo".into(), name: "Logo".into(), kind: ControlKind::Asset, layer: 0, param: "asset".into(), ..Default::default() },
+            ],
+        );
+        t.resources.images.push(ImageResource { id: "logo".into(), file: "logo.svg".into(), mime: "image/svg+xml".into(), data: "PHN2Zy8+".into() });
+        t.graphic.intro = Tick(TICKS_PER_SECOND);
+        t.graphic.outro = Tick(TICKS_PER_SECOND);
+        v.push(t);
+    }
+
     v
 }
 
@@ -788,10 +891,19 @@ mod tests {
         let all = builtin_templates();
         assert!(all.len() >= 9);
         let mut ids: Vec<&str> = all.iter().map(|t| t.id.as_str()).collect();
+        ids.sort_unstable();
         ids.dedup();
         assert_eq!(ids.len(), all.len());
         for cat in ["Lower Thirds", "Titles", "End Credits", "Callouts"] {
             assert!(all.iter().any(|t| t.category == cat), "{cat}");
+        }
+        for id in ["builtin:brand-intro", "builtin:brand-outro"] {
+            let t = all.iter().find(|t| t.id == id).unwrap();
+            assert_eq!(t.graphic.intro, Tick(TICKS_PER_SECOND));
+            assert_eq!(t.graphic.outro, Tick(TICKS_PER_SECOND));
+            assert!(t.controls.iter().any(|c| c.name == "Logo" && c.kind == ControlKind::Asset));
+            assert!(t.controls.iter().any(|c| c.name == "Brand Name" && c.kind == ControlKind::Text));
+            assert!(t.layers.iter().any(|layer| layer.effect == graphic::IMAGE_LAYER));
         }
         for t in all {
             t.validate().unwrap_or_else(|e| panic!("{}: {e}", t.name));
@@ -847,13 +959,20 @@ mod tests {
         logo.file = "project-logo.png".into();
         logo.mime = "image/png".into();
         logo.data = base64_encode(b"project logo");
-        t.validate().unwrap();
         let expected_logo = logo.clone();
+        t.validate().unwrap();
         let (layers, meta) = t.instantiate((1920, 1080));
         assert_eq!(layers.len(), t.layers.len());
         assert_eq!(meta.template.as_ref().unwrap().controls.iter().find(|c| c.id == "logo").unwrap().kind, ControlKind::Asset);
         let round_trip = GraphicsTemplate::from_bytes(t.to_json().as_bytes()).unwrap();
         assert_eq!(round_trip.resources.images[0], expected_logo);
+    }
+
+    #[test]
+    fn asset_controls_require_a_valid_image_resource() {
+        let mut t = builtin_templates().into_iter().find(|t| t.id == "builtin:brand-lower-third").unwrap();
+        t.resources.images[0].data = "not-base64".into();
+        assert!(matches!(t.validate(), Err(TemplateError::Invalid(message)) if message.contains("not valid base64")));
     }
 
     #[test]

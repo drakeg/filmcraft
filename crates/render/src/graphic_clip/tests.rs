@@ -9,9 +9,7 @@ fn set(e: &mut EffectInstance, k: &str, v: ParamValue) {
 
 fn png_pixel(rgba: [u8; 4]) -> Vec<u8> {
     let mut bytes = Vec::new();
-    image::codecs::png::PngEncoder::new(&mut bytes)
-        .write_image(&rgba, 1, 1, image::ExtendedColorType::Rgba8)
-        .unwrap();
+    image::codecs::png::PngEncoder::new(&mut bytes).write_image(&rgba, 1, 1, image::ExtendedColorType::Rgba8).unwrap();
     bytes
 }
 
@@ -29,10 +27,7 @@ fn graphic_item(layers: Vec<EffectInstance>) -> TrackItem {
 
 #[test]
 fn image_layer_replacement_changes_rendered_pixels() {
-    let template = filmcraft_project::gtemplate::builtin_templates()
-        .into_iter()
-        .find(|t| t.id == "builtin:brand-lower-third")
-        .unwrap();
+    let template = filmcraft_project::gtemplate::builtin_templates().into_iter().find(|t| t.id == "builtin:brand-lower-third").unwrap();
     let (layers, _) = template.instantiate((1920, 1080));
     let image_layer = layers.iter().find(|layer| layer.effect == filmcraft_project::graphic::IMAGE_LAYER).unwrap();
     let mut red = eval_layer(image_layer, Tick::ZERO, (1920, 1080)).unwrap();
@@ -51,10 +46,7 @@ fn image_layer_replacement_changes_rendered_pixels() {
 
 #[test]
 fn invalid_image_data_is_not_rendered() {
-    let template = filmcraft_project::gtemplate::builtin_templates()
-        .into_iter()
-        .find(|t| t.id == "builtin:brand-lower-third")
-        .unwrap();
+    let template = filmcraft_project::gtemplate::builtin_templates().into_iter().find(|t| t.id == "builtin:brand-lower-third").unwrap();
     let (layers, _) = template.instantiate((1920, 1080));
     let image_layer = layers.iter().find(|layer| layer.effect == filmcraft_project::graphic::IMAGE_LAYER).unwrap();
     let mut spec = eval_layer(image_layer, Tick::ZERO, (1920, 1080)).unwrap();
@@ -388,6 +380,29 @@ fn linear_gradient_blends_in_linear_light_and_turns_with_the_layer() {
     assert!(top[3] > 0.9 && bot[3] > 0.9, "the rotated ramp is inside the shape: {top:?} {bot:?}");
     assert!(top[0] > top[2], "clockwise 90° carries the start colour to the top {top:?}");
     assert!(bot[2] > bot[0], "and the end colour to the bottom {bot:?}");
+}
+
+#[test]
+fn gradient_position_slides_the_ramp_without_moving_the_shape() {
+    let mut shape = new_shape_layer(0, Vec2::new(100.0, 100.0), Vec2::new(80.0, 40.0), vec![]);
+    set(&mut shape, "fill_kind", ParamValue::Choice(1));
+    set(&mut shape, "gradient_start", ParamValue::Color([0.0, 0.0, 0.0, 1.0]));
+    set(&mut shape, "gradient_end", ParamValue::Color([1.0, 1.0, 1.0, 1.0]));
+    let render = |shape: &EffectInstance| {
+        let mut img = Image::new(200, 200);
+        render_graphic_layers(std::slice::from_ref(shape), Tick::ZERO, (200, 200), &Affine::IDENTITY, &mut img);
+        img
+    };
+    let default = render(&shape);
+    shape.params.remove("gradient_offset");
+    assert_eq!(render(&shape).px, default.px, "older projects keep their centered gradient");
+    shape.params.insert("gradient_offset".into(), filmcraft_project::Param::new(ParamValue::Float(25.0)));
+    let shifted = render(&shape);
+    assert!(shifted.get(100, 100)[0] < default.get(100, 100)[0]);
+    assert!((shifted.get(120, 100)[0] - default.get(100, 100)[0]).abs() < 0.01, "the gradient midpoint moves by a quarter of its span");
+    let (shifted_pixels, _) = shifted.px.as_chunks::<4>();
+    let (default_pixels, _) = default.px.as_chunks::<4>();
+    assert!(shifted_pixels.iter().zip(default_pixels).all(|(moved, original)| moved[3] == original[3]), "the shape stays in place");
 }
 
 #[test]

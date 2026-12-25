@@ -8,7 +8,10 @@
 //!   stereo pair split over two mono tracks) reads once;
 //! - a word belongs to a clip when its midpoint, mapped through the clip's speed, falls inside the
 //!   clip; its timeline bounds are clamped to the clip, so a word cut by an edit is shown cut;
-//! - disabled clips, reversed clips and frame holds contribute no words (they don't play speech).
+//! - disabled clips, reversed clips and frame holds contribute no words (they don't play speech);
+//! - a clip of a subclip reads the transcript of the media item the subclip comes from: track
+//!   items, subclip ranges and transcripts all count in that media's time, so the clip's own
+//!   source range picks the words and no offset applies.
 //!
 //! Text edits turn word ranges into timeline ranges ([`word_range`]) snapped outward to frames, then
 //! reuse the ordinary [`crate::extract`] / [`crate::lift`] edits. Pause and filler-word removal
@@ -30,10 +33,11 @@ pub struct SeqWord {
     /// Sequence time.
     pub start: Tick,
     pub end: Tick,
-    /// The track item it is heard through and that item's media.
+    /// The track item it is heard through, and the media item whose transcript holds the word
+    /// (for a clip of a subclip, the subclip's media item).
     pub clip: ClipId,
     pub item: ItemId,
-    /// Index of the word in the media item's transcript.
+    /// Index of the word in that media item's transcript.
     pub index: usize,
     /// Audio track index (0 = A1).
     pub track: usize,
@@ -58,8 +62,10 @@ fn ticks(t: f64) -> Tick {
 }
 
 /// The sequence transcript: words of every transcribed clip on the audio tracks, in sequence
-/// time order (see the module docs for the rules).
-pub fn sequence_words(seq: &Sequence, transcripts: &Transcripts) -> Vec<SeqWord> {
+/// time order (see the module docs for the rules). `media_of` names the media item that holds the
+/// transcript of a track item's item (`Project::resolve_media`: a subclip's media item); an item it
+/// can't resolve keeps its own id.
+pub fn sequence_words(seq: &Sequence, transcripts: &Transcripts, media_of: impl Fn(ItemId) -> Option<ItemId>) -> Vec<SeqWord> {
     let mut out: Vec<SeqWord> = Vec::new();
     // timeline ranges already served by a higher track's transcribed clips
     let mut claimed = Coverage::default();
@@ -69,7 +75,8 @@ pub fn sequence_words(seq: &Sequence, transcripts: &Transcripts) -> Vec<SeqWord>
             if !it.enabled || it.reverse || it.frame_hold.is_some() || it.speed <= 0.0 {
                 continue;
             }
-            let Some(tr) = transcripts.get(&it.item) else { continue };
+            let media = media_of(it.item).unwrap_or(it.item);
+            let Some(tr) = transcripts.get(&media) else { continue };
             mine.push(it.range());
             let speed = it.speed;
             let media_end = it.source_in + ticks(it.duration.0 as f64 * speed);
@@ -86,7 +93,7 @@ pub fn sequence_words(seq: &Sequence, transcripts: &Transcripts) -> Vec<SeqWord>
                     start: a.max(it.start),
                     end: b.min(it.end()).max(a.max(it.start)),
                     clip: it.id,
-                    item: it.item,
+                    item: media,
                     index: wi,
                     track: ti,
                     speaker: tr.speaker_name(w),
@@ -212,14 +219,19 @@ pub fn media_word_range(t: &Transcript, a: usize, b: usize, rate: FrameRate) -> 
     Some(TimeRange::from_bounds(s, e2))
 }
 
-/// Pauses between consecutive words of at least `min`, as the ranges to remove: each keeps `keep`
+/// Pauses between covered speech intervals of at least `min`, as the ranges to remove: each keeps `keep`
 /// of silence next to both words and is snapped inward to frames (pauses shorter than one frame
 /// after that are skipped).
 pub fn find_pauses(words: &[SeqWord], min: Tick, keep: Tick, rate: FrameRate) -> Vec<TimeRange> {
     let mut out = Vec::new();
-    for p in words.windows(2) {
-        let (a, b) = (p[0].end, p[1].start);
-        if b - a < min || b <= a {
+    let Some(first) = words.first() else { return out };
+    // Words are ordered by start, not end. Nested speech must not expose a
+    // false pause while an earlier, longer word is still active.
+    let mut covered_end = first.end;
+    for word in &words[1..] {
+        let (a, b) = (covered_end, word.start);
+        covered_end = covered_end.max(word.end);
+        if b <= a || b - a < min {
             continue;
         }
         let s = a + keep;
@@ -275,7 +287,7 @@ pub struct RepeatedPhrase {
     pub second: std::ops::Range<usize>,
 }
 
-/// Find likely repeated takes in a sequence transcript. Single-word repetitions are excluded
+/// Find possible repeated takes within a clip; matching text does not establish intent. Single-word repetitions are excluded
 /// because they commonly carry emphasis ("yes, yes") or natural disfluency. A pause between the
 /// phrases is required, while a long pause or speaker change keeps intentional dialogue separate.
 pub fn find_repeated_phrases(words: &[SeqWord], min_words: usize, max_words: usize, max_gap: Tick) -> Vec<RepeatedPhrase> {
@@ -284,19 +296,19 @@ pub fn find_repeated_phrases(words: &[SeqWord], min_words: usize, max_words: usi
     let norm: Vec<String> = words.iter().map(SeqWord::normalized).collect();
     let mut out = Vec::new();
     for a in 0..norm.len() {
-        let longest = max_words.min(norm.len().saturating_sub(a + 1));
+        let longest = max_words.min((norm.len() - a) / 2);
         for len in (min_words..=longest).rev() {
             let b = a + len;
             let Some(second) = words.get(b..b + len) else { continue };
-            if words[a].speaker != second[0].speaker || words[a..b].iter().any(|w| w.speaker != words[a].speaker) {
+            if words[a..b].iter().chain(second).any(|w| w.speaker != words[a].speaker || w.clip != words[a].clip) {
                 continue;
             }
-            if norm[a..b] != norm[b..b + len] || words[b].start - words[a + len - 1].end > max_gap {
+            if norm[a..b].iter().any(String::is_empty) || norm[a..b] != norm[b..b + len] || words[b].start - words[a + len - 1].end > max_gap {
                 continue;
             }
             // A real repeated take has a discernible boundary; adjacent duplicate words are
             // intentional emphasis/disfluency rather than an editing candidate.
-            if words[b].start <= words[a + len - 1].end {
+            if words[b].start <= words[a..b].iter().map(|w| w.end).max().unwrap_or(words[a].end) {
                 continue;
             }
             let phrase = words[a..b].iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" ");

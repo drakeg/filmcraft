@@ -105,6 +105,7 @@ fn appearance() -> Vec<ParamDef> {
         co("gradient_start", "Gradient Start", [1.0, 1.0, 1.0, 1.0], A),
         co("gradient_end", "Gradient End", [0.15, 0.15, 0.15, 1.0], A),
         p("gradient_angle", "Gradient Angle", ParamKind::Angle, ParamValue::Float(0.0), true, A),
+        fl("gradient_offset", "Gradient Position", 0.0, (-100.0, 100.0), (-100.0, 100.0), "%", A),
         bo("stroke", "Stroke", false, A),
         co("stroke_color", "Stroke Color", [0.0, 0.0, 0.0, 1.0], A),
         fl("stroke_width", "Stroke Width", 4.0, (0.0, 1000.0), (0.0, 100.0), "", A),
@@ -200,6 +201,8 @@ pub struct LinearGradient {
     pub start: [f32; 4],
     pub end: [f32; 4],
     pub angle: f32,
+    /// Offset along the ramp, as a percentage of its full span.
+    pub offset: f32,
 }
 
 /// Fill / strokes / background / shadow of a layer (colours are sRGB-encoded straight RGBA).
@@ -419,7 +422,7 @@ pub fn eval_layer(e: &EffectInstance, t: Tick, frame: (u32, u32)) -> Option<Laye
         let style = StrokeStyle { enabled: bb(e, on, t), color: cc(e, c, t), width: ff(e, w, t).clamp(0.0, 1000.0), kind: ch(e, k, t) };
         let runs: Vec<_> = match &content {
             LayerContent::Text(text) => text.runs.iter().map(|(_, s)| style.with_char_style(s, on == "stroke2")).collect(),
-            LayerContent::Shape(_) => Vec::new(),
+            LayerContent::Shape(_) | LayerContent::Image(_) => Vec::new(),
         };
         if style.active() || runs.iter().any(StrokeStyle::active) {
             strokes.push(Stroke { style, runs });
@@ -459,6 +462,7 @@ pub fn eval_layer(e: &EffectInstance, t: Tick, frame: (u32, u32)) -> Option<Laye
                 start: cc(e, "gradient_start", t),
                 end: cc(e, "gradient_end", t),
                 angle: ff(e, "gradient_angle", t),
+                offset: ff(e, "gradient_offset", t).clamp(-100.0, 100.0),
             }),
             strokes,
             background,
@@ -504,6 +508,7 @@ fn layer_instance(id: &str) -> EffectInstance {
         post_fader: false,
         essential: false,
         layer: None,
+        analysis: None,
     })
 }
 
