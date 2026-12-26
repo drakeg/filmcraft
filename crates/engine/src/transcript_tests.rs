@@ -105,6 +105,19 @@ fn generate_inspect_search_and_rename() {
 }
 
 #[test]
+fn match_broll_media_is_read_only_and_reports_only_project_media() {
+    let (mut s, item, _) = session();
+    s.execute("transcript.generate", json!({"items":[item.0]})).unwrap();
+    let before = s.project.clone();
+    let undo = s.history.undo.len();
+    let result = s.execute("transcript.matchBrollMedia", json!({})).unwrap();
+    assert_eq!(result["reviewOnly"], true);
+    assert_eq!(result["suggestions"].as_array().unwrap().len(), 0, "demo media has no transcript-name overlap");
+    assert_eq!(*s.project, *before);
+    assert_eq!(s.history.undo.len(), undo);
+}
+
+#[test]
 fn suggest_broll_is_read_only_and_reports_only_available_media() {
     let (mut s, item, _) = session();
     let sin = s.active_sequence().unwrap().audio_tracks[0].items[0].source_in;
