@@ -656,6 +656,9 @@ pub struct UiState {
     /// shown drops it (`text::transcript::selection`).
     #[serde(skip)]
     pub transcript_sel_of: Option<(u64, Option<filmcraft_project::ItemId>)>,
+    /// Transcript review panel results; invalidated when the document changes.
+    #[serde(skip)]
+    pub transcript_review: Vec<serde_json::Value>,
     /// Effect Controls: the keyframe drag in progress, as a time offset.
     #[serde(skip)]
     pub key_drag: filmcraft_time::Tick,
@@ -851,6 +854,7 @@ impl Default for UiState {
             caption_search: String::new(),
             transcript_sel: None,
             transcript_sel_of: None,
+            transcript_review: Vec::new(),
             key_drag: filmcraft_time::Tick::ZERO,
             graph_ranges: Default::default(),
             keyframe_zoom: None,

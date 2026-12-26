@@ -52,6 +52,43 @@ fn transcript_tab_selects_and_extracts_words() {
     assert_eq!(d.ids("text.transcript.word.").len(), 3);
 }
 
+/// Accepting a suggestion moves the later ones with the cut, so the next one still applies; a repeated phrase offers no
+/// Accept.
+#[test]
+fn reviewed_edits_are_accepted_one_after_another() {
+    let mut d = Driver::demo();
+    d.ok("ui.set", json!({"workspace": "Captions and Graphics"}));
+    d.frames(2);
+    d.ok("ui.click", json!({"id": "text.tab.Transcript"}));
+    d.frames(3);
+    let probe = demo_session();
+    let a = probe.active_sequence().unwrap().audio_tracks[0].items[0].clone();
+    let tk = |s: f64| a.source_in.0 + (s * filmcraft_time::TICKS_PER_SECOND as f64) as i64;
+    let words: Vec<Value> = ["we", "ship", "we", "ship", "um", "now", "uh", "friend."]
+        .iter()
+        .enumerate()
+        .map(|(i, w)| json!({"text": w, "start": tk(0.2 + i as f64 * 0.3), "end": tk(0.4 + i as f64 * 0.3), "speaker": 0}))
+        .collect();
+    d.ok("engine.execute", json!({"command": "transcript.set", "params": {"item": a.item.0, "transcript": {"language": "en", "words": words}}}));
+    d.frames(3);
+    d.ok("ui.click", json!({"id": "text.transcript.review"}));
+    d.frames(3);
+    d.snapshot("review");
+    let accepts = |d: &mut Driver| d.ids("text.transcript.review.").into_iter().filter(|id| id.ends_with(".accept")).collect::<Vec<_>>();
+    let rejects = |d: &mut Driver| d.ids("text.transcript.review.").into_iter().filter(|id| id.ends_with(".reject")).count();
+    assert_eq!(accepts(&mut d).len(), 2, "the two fillers");
+    assert!(rejects(&mut d) > 2, "the repeated phrase is listed without Accept");
+    for left in [1, 0] {
+        let first = accepts(&mut d)[0].clone();
+        d.ok("ui.click", json!({"id": first}));
+        d.frames(3);
+        assert_eq!(accepts(&mut d).len(), left);
+    }
+    let r = d.ok("engine.execute", json!({"command": "transcript.inspect", "params": {}}));
+    let left: Vec<&str> = r["words"].as_array().unwrap().iter().filter_map(|w| w["text"].as_str()).collect();
+    assert_eq!(left, ["we", "ship", "we", "ship", "now", "friend."]);
+}
+
 /// A transcript selection belongs to its sequence: showing another sequence drops it, so Extract and Lift never take
 /// the other sequence's words at the same indices.
 #[test]
