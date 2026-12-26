@@ -155,6 +155,7 @@ fn commands_are_registered() {
         "essentialSound.deletePreset",
         "essentialSound.autoMatch",
         "essentialSound.generateDucking",
+        "essentialSound.review",
     ] {
         let c = commands::find(id).unwrap_or_else(|| panic!("{id} missing"));
         assert!(!c.label.is_empty() && !c.params.is_empty());
@@ -263,6 +264,41 @@ fn auto_match_hits_the_target_loudness() {
         s.execute("essentialSound.set", json!({"clips": [c.0], "key": "loudness.enabled", "value": false})).unwrap();
         assert!(item(&s, c).gain_db.abs() < 1e-9);
     }
+}
+
+/// Review is read-only: it writes nothing and makes no undo step, and its findings follow the
+/// clip's state (quiet speech needs gain and has noise reduction off; after auto-match the level
+/// is within a dB of the target).
+#[test]
+fn review_reports_level_and_noise_without_changing_the_project() {
+    let quiet = speech(12.0, 0.05, |t| (t % 3.0) < 2.2);
+    let (mut s, c) = session_with(&[(quiet, 0.0)]);
+    let c = c[0];
+    s.execute("essentialSound.setType", json!({"clips": [c.0], "type": "dialogue"})).unwrap();
+    let inspect = |s: &mut Session| s.execute("essentialSound.inspect", json!({"clips": [c.0]})).unwrap();
+    let before = inspect(&mut s);
+    let undo = s.history.can_undo();
+    let r = s.execute("essentialSound.review", json!({"clips": [c.0]})).unwrap();
+    assert_eq!(inspect(&mut s), before, "review changes nothing");
+    assert_eq!(s.history.can_undo(), undo, "review makes no undo step");
+    let has = |r: &Value, prefix: &str| r["clips"][0]["findings"].as_array().unwrap().iter().any(|f| f.as_str().unwrap().starts_with(prefix));
+    assert!(has(&r, "level: needs"), "quiet speech needs gain: {r}");
+    assert!(has(&r, "noise: reduction off"), "noise reduction is off by default here: {r}");
+    s.execute("essentialSound.autoMatch", json!({"clips": [c.0]})).unwrap();
+    let r = s.execute("essentialSound.review", json!({"clips": [c.0]})).unwrap();
+    assert!(has(&r, "level: within 1 dB"), "after auto-match: {r}");
+}
+
+/// Review of music flags the dialogue it would duck under, and does not write the keyframes.
+#[test]
+fn review_flags_music_that_sits_under_dialogue() {
+    let (mut s, c) = session_with(&[(speech(12.0, 0.5, |t| (t % 2.0) < 1.5), 0.0), (tone(12.0, 440.0, 0.2), 0.0)]);
+    s.execute("essentialSound.setType", json!({"clips": [c[0].0], "type": "dialogue"})).unwrap();
+    s.execute("essentialSound.setType", json!({"clips": [c[1].0], "type": "music"})).unwrap();
+    let r = s.execute("essentialSound.review", json!({"clips": [c[1].0]})).unwrap();
+    let f = r["clips"][0]["findings"].as_array().unwrap();
+    assert!(f.iter().any(|x| x.as_str().unwrap().starts_with("ducking: off with 1 trigger")), "music under dialogue is flagged: {f:?}");
+    assert!(level_keys(&s, c[1]).is_empty(), "review writes no volume keyframes");
 }
 
 /// #296: a mono file measured ~3 LU too loud. The same speech imported as a 1-channel WAV and as

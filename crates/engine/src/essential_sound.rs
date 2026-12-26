@@ -14,6 +14,7 @@
 //! | `essentialSound.applyPreset` / `savePreset` / `deletePreset` | built-in and user presets |
 //! | `essentialSound.autoMatch` | measure integrated loudness (BS.1770, mono clips as one channel) and set the match gain to the target |
 //! | `essentialSound.generateDucking` | Volume keyframes that duck Music / Ambience under the trigger types, replacing the clip's earlier ones (`replacedKeyframes` lists them) |
+//! | `essentialSound.review` | read-only: dialogue level against target, noise reduction state, ducking under overlapping triggers, channel balance; writes nothing |
 
 use serde_json::{Value, json};
 
@@ -463,6 +464,87 @@ fn generate_ducking(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({"clips": report}))
 }
 
+// ------------------------------------------------------------------------------------- review
+
+/// Read-only review of the selected audio clips: dialogue level, noise treatment, ducking under
+/// the trigger types and channel balance. Nothing is written and no undo step is made; each
+/// finding names the existing command that would change it.
+fn review(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "essentialSound.review";
+    let clips = targets(s, p);
+    if clips.is_empty() {
+        return Err(bad(cmd, "select one or more audio clips"));
+    }
+    let seq = s.active_sequence().ok_or(EngineError::NoSequence)?;
+    let sr = seq.settings.sample_rate.max(1);
+    let provider = s.media.provider(s.project.clone(), s.services.clone());
+    let all: Vec<&TrackItem> = seq.audio_tracks.iter().flat_map(|t| t.items.iter()).collect();
+    let mut out = Vec::new();
+    for it in all.iter().copied().filter(|i| clips.contains(&i.id)) {
+        let Some(st) = it.essential.as_ref() else {
+            out.push(json!({"clip": it.id.0, "name": it.name, "type": null, "findings": ["no audio type: set Dialogue, Music, SFX or Ambience to review it"]}));
+            continue;
+        };
+        let mut findings = Vec::new();
+        // level: the source loudness (without the clip's own match gain) against the target
+        let target = s.prefs.audio.loudness_target(st.kind).clamp(-60.0, 0.0);
+        let applied = st.loudness_gain_db();
+        let source = clip_loudness(it, sr, &provider).map(|l| l - applied);
+        let needed = source.map(|m| filmcraft_audio_dsp::normalize_gain_db(m, target));
+        match needed {
+            None => findings.push("level: silent or unreadable, nothing measured".to_string()),
+            Some(g) if (g - applied).abs() < 1.0 => findings.push(format!("level: within 1 dB of the {target} LUFS target")),
+            Some(g) => findings.push(format!("level: needs {:+.1} dB more match gain for {target} LUFS; essentialSound.autoMatch sets it", g - applied)),
+        }
+        // noise: dialogue cleanup is a clip effect, so the source stays as recorded
+        if st.kind == AudioType::Dialogue {
+            findings.push(if st.repair.enabled && st.repair.noise.on {
+                format!("noise: reduction on (amount {:.1})", st.repair.noise.amount)
+            } else {
+                "noise: reduction off; essentialSound.set repair.noise.on enables it without changing the source".to_string()
+            });
+        }
+        // ducking: the trigger clips are the enabled, unmuted clips of the types this one ducks under
+        if st.kind.has(Section::Ducking) {
+            let d = &st.ducking;
+            let triggers = all
+                .iter()
+                .copied()
+                .filter(|o| o.id != it.id && o.enabled && o.range().overlaps(&it.range()))
+                .filter(|o| match o.essential.as_ref() {
+                    Some(e) => !e.mute && d.against.contains(&e.kind),
+                    None => d.against_untyped,
+                })
+                .count();
+            findings.push(match (st.ducking.enabled, triggers) {
+                (true, n) => format!("ducking: on, {n} trigger clip(s) overlap"),
+                (false, 0) => "ducking: off; no trigger clips overlap".to_string(),
+                (false, n) => format!("ducking: off with {n} trigger clip(s) overlapping; essentialSound.generateDucking adds volume keyframes"),
+            });
+        }
+        // channel balance: mute, and dialogue panned well off centre
+        if st.mute {
+            findings.push("channel: clip is muted".to_string());
+        } else if st.kind == AudioType::Dialogue && st.pan.enabled && st.pan.value.abs() > 25.0 {
+            findings.push(format!("channel: dialogue panned {:+.0}; dialogue is usually centred", st.pan.value));
+        }
+        out.push(json!({
+            "clip": it.id.0,
+            "name": it.name,
+            "type": st.kind.label(),
+            "sourceLufs": source,
+            "targetLufs": target,
+            "appliedGainDb": applied,
+            "neededGainDb": needed,
+            "findings": findings,
+        }));
+    }
+    if out.is_empty() {
+        return Err(bad(cmd, "no audio clips in the selection"));
+    }
+    Ok(json!({"clips": out}))
+}
+
 fn spec(id: &'static str, label: &'static str, params: &'static str, enabled: Enabled, run: Run, journal: bool) -> CommandSpec {
     CommandSpec { id, label, menu: &[], shortcut: None, params, enabled, run, journal, named: crate::commands::NamedKeys::NONE }
 }
@@ -492,5 +574,6 @@ pub fn commands() -> Vec<CommandSpec> {
         spec("essentialSound.deletePreset", "Delete Sound Preset", r#"{"name":str,"type":"dialogue|music|sfx|ambience"?}"#, always, delete_preset, true),
         spec("essentialSound.autoMatch", "Auto-Match Loudness", r#"{"clips":[id]?,"target":lufs?}"#, has_seq, auto_match, true),
         spec("essentialSound.generateDucking", "Generate Ducking Keyframes", r#"{"clips":[id]?}"#, has_seq, generate_ducking, true),
+        spec("essentialSound.review", "Review Essential Sound", r#"{"clips":[id]?}"#, has_seq, review, false),
     ]
 }
