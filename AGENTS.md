@@ -80,3 +80,7 @@ FilmCraft is a Rust video editor (workspace edition 2024). Run it with `cargo ru
 - **Credits:** `docs/contributors.md`; `contributors/people.toml` holds names people chose.
 - **Notes and work lists:** `plan/` is an optional gitignored notebook. Public lists: `ROADMAP.md`, `docs/gaps.md`, `docs/agents.md`. Commit subjects start with a task id (`M2.4: CABAC residual decoding`).
 - **Docs:** `CONTRIBUTING.md`, `docs/contributing.md`, `docs/architecture.md`, `docs/testing.md`, `docs/agents.md`, `docs/control-protocol.md`.
+
+## Paperclip GitHub-first development (organization standard)
+
+Follow [central Paperclip GitHub-first standard](https://github.com/drakeg/madmallard-repository-standards/blob/main/PAPERCLIP_GITHUB_FIRST.md). Paperclip agents must use independently hosted, isolated development runners: fetch this repository's **actual default branch**, implement and test in a `paperclip/<agent>/<task>` branch, push the exact revision, and dispatch the GitHub-hosted `paperclip-pr-publish.yml` workflow with branch/full SHA/open issue number. A real PR URL and passing CI are delivery requirements. Do not depend on the owner's MacBook Pro, share GitHub tokens in containers or GitHub issues, use generated setup credentials, or bypass branch protections. Keep this repository's app/deployment behavior and data unchanged unless separately authorized; GitHub hosts CI/PR and eligible static Pages, while existing dynamic hosting stays in place.
